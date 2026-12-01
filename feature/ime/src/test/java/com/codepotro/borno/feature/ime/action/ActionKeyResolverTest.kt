@@ -1,10 +1,11 @@
-﻿package com.codepotro.borno.feature.ime.action
+package com.codepotro.borno.feature.ime.action
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.codepotro.borno.common.model.ShiftState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -115,6 +116,54 @@ class ActionKeyResolverTest {
         assertEquals(ActionKeyType.CUSTOM_LABEL, visual.type)
         assertEquals("Post", visual.customLabel)
         assertEquals(99, visual.actionId)
+        assertTrue(visual.isAction)
+        assertTrue(visual.isAccentStyle)
+    }
+
+    @Test
+    fun testStandardImeOptionsPrioritizedOverActionLabel() {
+        val searchInfo = EditorInfo().apply {
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            actionLabel = "搜索"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val searchVisual = ActionKeyResolver.resolve(searchInfo, ShiftState.UNSHIFTED)
+        assertEquals(ActionKeyType.SEARCH, searchVisual.type)
+        assertNull(searchVisual.customLabel)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, searchVisual.actionId)
+
+        val sendInfo = EditorInfo().apply {
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            actionLabel = "发送"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val sendVisual = ActionKeyResolver.resolve(sendInfo, ShiftState.UNSHIFTED)
+        assertEquals(ActionKeyType.SEND, sendVisual.type)
+        assertNull(sendVisual.customLabel)
+        assertEquals(EditorInfo.IME_ACTION_SEND, sendVisual.actionId)
+
+        val nextInfo = EditorInfo().apply {
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+            actionLabel = "Continue"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val nextVisual = ActionKeyResolver.resolve(nextInfo, ShiftState.UNSHIFTED)
+        assertEquals(ActionKeyType.NEXT, nextVisual.type)
+        assertNull(nextVisual.customLabel)
+        assertEquals(EditorInfo.IME_ACTION_NEXT, nextVisual.actionId)
+    }
+
+    @Test
+    fun testCustomActionLabelWithoutStandardAction() {
+        val info = EditorInfo().apply {
+            imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED
+            actionLabel = "Post"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val visual = ActionKeyResolver.resolve(info, ShiftState.UNSHIFTED)
+        assertEquals(ActionKeyType.CUSTOM_LABEL, visual.type)
+        assertEquals("Post", visual.customLabel)
+        assertEquals(EditorInfo.IME_ACTION_UNSPECIFIED, visual.actionId)
         assertTrue(visual.isAction)
         assertTrue(visual.isAccentStyle)
     }

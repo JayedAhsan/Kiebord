@@ -1,4 +1,4 @@
-﻿package com.codepotro.borno.feature.ime.action
+package com.codepotro.borno.feature.ime.action
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -58,9 +58,13 @@ object ActionKeyResolver {
             return ActionKeyVisual.DefaultEnter
         }
 
-        // Custom action label specified by target application (e.g. "Post", "Search")
         val label = editorInfo.actionLabel?.toString()
-        if (!label.isNullOrBlank()) {
+        val hasStandardImeAction =
+            rawAction != EditorInfo.IME_ACTION_UNSPECIFIED && rawAction != EditorInfo.IME_ACTION_NONE
+        val hasDistinctCustomActionId =
+            editorInfo.actionId != 0 && editorInfo.actionId != rawAction
+
+        if (!label.isNullOrBlank() && (!hasStandardImeAction || (hasDistinctCustomActionId && rawAction != EditorInfo.IME_ACTION_SEARCH))) {
             val actionId = if (editorInfo.actionId != 0) editorInfo.actionId else rawAction
             return ActionKeyVisual(
                 type = ActionKeyType.CUSTOM_LABEL,

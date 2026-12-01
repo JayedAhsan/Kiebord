@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,280 +81,319 @@ fun TextEditPanelView(
     val hasBackdrop = colorScheme.themeSpec?.background?.image != null || colorScheme.themeSpec?.background?.gradient != null
     val panelBg = if (hasBackdrop) Color.Transparent else colorScheme.containerBackground
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .background(panelBg)
-            .padding(horizontal = 8.dp)
-            .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 1. Header with back arrow circle and "Text editing" title
-        Row(
+        val isCompact = maxWidth < 310.dp
+        val isVeryCompact = maxWidth < 260.dp
+        val horizontalPadding = if (isCompact) 6.dp else 8.dp
+        val itemGap = if (isCompact) 4.dp else 6.dp
+        val headerTitleSize = if (isCompact) 16.sp else 18.sp
+        val selectFontSize = if (isVeryCompact) 12.sp else if (isCompact) 13.sp else 14.sp
+        val actionFontSize = if (isVeryCompact) 11.sp else if (isCompact) 12.sp else 13.sp
+        val sideChevronWeight = if (isCompact) 0.92f else 1.0f
+        val centerColWeight = 1.1f
+        val rightActionWeight = if (isCompact) 1.26f else 1.1f
+        val lowerSideWeight = sideChevronWeight + (centerColWeight / 2f)
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding)
+                .padding(bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(itemGap)
         ) {
-            Box(
+            // 1. Header with back arrow circle and "Text editing" title
+            Row(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x22FFFFFF))
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = headerFg,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Text(
-                text = "Text editing",
-                color = headerFg,
-                fontWeight = FontWeight.Normal,
-                fontSize = 18.sp
-            )
-        }
-
-        // 2. Upper Control Deck: 3 rows tall (Rows 1, 2, 3)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(3f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Column 1: Tall Left Chevron (<) spanning full 3-row height
-            Box(
-                modifier = Modifier
-                    .weight(1.0f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(navKeyBg)
-                    .clickable { onTextAction(TextAction.MOVE_LEFT, isSelecting) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                    contentDescription = "Left",
-                    tint = navKeyFg,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            // Column 2: Center 3 buttons (Up ^, Select, Down v)
-            Column(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Up (^)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(buttonShape)
-                        .background(navKeyBg)
-                        .clickable { onTextAction(TextAction.MOVE_UP, isSelecting) },
+                        .size(if (isCompact) 32.dp else 34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x22FFFFFF))
+                        .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowUp,
-                        contentDescription = "Up",
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = headerFg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Text(
+                    text = "Text editing",
+                    color = headerFg,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = headerTitleSize,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // 2. Upper Control Deck: 3 rows tall (Rows 1, 2, 3)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(3f),
+                horizontalArrangement = Arrangement.spacedBy(itemGap)
+            ) {
+                // Column 1: Tall Left Chevron (<) spanning full 3-row height
+                Box(
+                    modifier = Modifier
+                        .weight(sideChevronWeight)
+                        .fillMaxHeight()
+                        .clip(buttonShape)
+                        .background(navKeyBg)
+                        .clickable { onTextAction(TextAction.MOVE_LEFT, isSelecting) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = "Left",
                         tint = navKeyFg,
                         modifier = Modifier.size(24.dp)
                     )
                 }
 
-                // Select
-                Box(
+                // Column 2: Center 3 buttons (Up ^, Select, Down v)
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(buttonShape)
-                        .background(if (isSelecting) accentColor else navKeyBg)
-                        .clickable {
-                            isSelecting = !isSelecting
-                            onTextAction(TextAction.SELECT, isSelecting)
-                        },
-                    contentAlignment = Alignment.Center
+                        .weight(centerColWeight)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(itemGap)
                 ) {
-                    Text(
-                        text = "Select",
-                        color = if (isSelecting) activeSelectFg else navKeyFg,
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelecting) FontWeight.SemiBold else FontWeight.Normal
-                    )
+                    // Up (^)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(navKeyBg)
+                            .clickable { onTextAction(TextAction.MOVE_UP, isSelecting) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = "Up",
+                            tint = navKeyFg,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    // Select
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(if (isSelecting) accentColor else navKeyBg)
+                            .clickable {
+                                isSelecting = !isSelecting
+                                onTextAction(TextAction.SELECT, isSelecting)
+                            }
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Select",
+                            color = if (isSelecting) activeSelectFg else navKeyFg,
+                            fontSize = selectFontSize,
+                            fontWeight = if (isSelecting) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    // Down (v)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(navKeyBg)
+                            .clickable { onTextAction(TextAction.MOVE_DOWN, isSelecting) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Down",
+                            tint = navKeyFg,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
-                // Down (v)
+                // Column 3: Tall Right Chevron (>) spanning full 3-row height
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .weight(sideChevronWeight)
+                        .fillMaxHeight()
                         .clip(buttonShape)
                         .background(navKeyBg)
-                        .clickable { onTextAction(TextAction.MOVE_DOWN, isSelecting) },
+                        .clickable { onTextAction(TextAction.MOVE_RIGHT, isSelecting) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = "Down",
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Right",
                         tint = navKeyFg,
                         modifier = Modifier.size(24.dp)
                     )
                 }
+
+                // Column 4: Right Actions (Select all, Copy, Paste)
+                Column(
+                    modifier = Modifier
+                        .weight(rightActionWeight)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(itemGap)
+                ) {
+                    // Select all
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(actionKeyBg)
+                            .clickable {
+                                isSelecting = true
+                                onTextAction(TextAction.SELECT_ALL, true)
+                            }
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Select all",
+                            color = actionKeyFg,
+                            fontSize = actionFontSize,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    // Copy (dimmed if not selecting, active when selecting)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(actionKeyBg)
+                            .clickable { onTextAction(TextAction.COPY, isSelecting) }
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Copy",
+                            color = actionKeyFg,
+                            fontSize = actionFontSize,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    // Paste
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(buttonShape)
+                            .background(actionKeyBg)
+                            .clickable { onTextAction(TextAction.PASTE, isSelecting) }
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Paste",
+                            color = actionKeyFg,
+                            fontSize = actionFontSize,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
 
-            // Column 3: Tall Right Chevron (>) spanning full 3-row height
-            Box(
+            // 3. Lower Control Row (Row 4): [ |< ]  [ >| ]  [ ⌫ ]
+            Row(
                 modifier = Modifier
-                    .weight(1.0f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(navKeyBg)
-                    .clickable { onTextAction(TextAction.MOVE_RIGHT, isSelecting) },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(itemGap)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = "Right",
-                    tint = navKeyFg,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            // Column 4: Right Actions (Select all, Copy, Paste)
-            Column(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Select all
+                // Jump to Start (|<) spanning width of Col 1 + half of Col 2
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .weight(lowerSideWeight)
+                        .fillMaxHeight()
                         .clip(buttonShape)
-                        .background(actionKeyBg)
-                        .clickable {
-                            isSelecting = true
-                            onTextAction(TextAction.SELECT_ALL, true)
-                        },
+                        .background(navKeyBg)
+                        .clickable { onTextAction(TextAction.LINE_START, isSelecting) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Select all",
-                        color = actionKeyFg,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal
+                        text = "|<",
+                        color = navKeyFg,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                // Copy (dimmed if not selecting, active when selecting)
+                // Jump to End (>|) spanning width of half of Col 2 + Col 3
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .weight(lowerSideWeight)
+                        .fillMaxHeight()
                         .clip(buttonShape)
-                        .background(actionKeyBg)
-                        .clickable { onTextAction(TextAction.COPY, isSelecting) },
+                        .background(navKeyBg)
+                        .clickable { onTextAction(TextAction.LINE_END, isSelecting) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Copy",
-                        color = actionKeyFg,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal
+                        text = ">|",
+                        color = navKeyFg,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                // Paste
+                // Backspace key spanning width of Col 4
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .weight(rightActionWeight)
+                        .fillMaxHeight()
                         .clip(buttonShape)
                         .background(actionKeyBg)
-                        .clickable { onTextAction(TextAction.PASTE, isSelecting) },
+                        .clickable { onTextAction(TextAction.DELETE_BACKWARD, isSelecting) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Paste",
-                        color = actionKeyFg,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                        contentDescription = "Backspace",
+                        tint = actionKeyFg,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-            }
-        }
-
-        // 3. Lower Control Row (Row 4): [ |< ]  [ >| ]  [ ⌫ ]
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Jump to Start (|<) spanning width of Col 1 + half of Col 2
-            Box(
-                modifier = Modifier
-                    .weight(1.55f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(navKeyBg)
-                    .clickable { onTextAction(TextAction.LINE_START, isSelecting) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "|<",
-                    color = navKeyFg,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            // Jump to End (>|) spanning width of half of Col 2 + Col 3
-            Box(
-                modifier = Modifier
-                    .weight(1.55f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(navKeyBg)
-                    .clickable { onTextAction(TextAction.LINE_END, isSelecting) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = ">|",
-                    color = navKeyFg,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            // Backspace key spanning width of Col 4
-            Box(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(actionKeyBg)
-                    .clickable { onTextAction(TextAction.DELETE_BACKWARD, isSelecting) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
-                    contentDescription = "Backspace",
-                    tint = actionKeyFg,
-                    modifier = Modifier.size(22.dp)
-                )
             }
         }
     }

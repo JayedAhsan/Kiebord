@@ -883,6 +883,58 @@ fn test_iphone_casing() {
         // "wont" should suggest "won't" as #1
         let wont_sugs = dict.suggest("wont", 5, prox);
         assert_eq!(wont_sugs[0], "won't");
+
+        // "im" / "Im" / "IM" should suggest "I'm" / "I'M" right at the top (no false first-char case penalty)
+        for (q, expected) in [("im", "I'm"), ("Im", "I'm"), ("IM", "I'M")] {
+            let im_sugs = dict.suggest(q, 5, prox);
+            assert!(im_sugs.contains(&expected.to_string()), "Expected '{}' for '{}': {:?}", expected, q, im_sugs);
+            let pos = im_sugs.iter().position(|w| w == expected).unwrap();
+            assert!(pos <= 1, "'{}' should be top 2 for '{}', got index {} in {:?}", expected, q, pos, im_sugs);
+        }
+
+        // "ive" / "ill" / "id" should also suggest "I've" / "I'll" / "I'd"
+        let ive_sugs = dict.suggest("ive", 5, prox);
+        assert_eq!(ive_sugs[0], "I've");
+        let ill_sugs = dict.suggest("ill", 5, prox);
+        assert!(ill_sugs.contains(&"I'll".to_string()), "Expected 'I'll' for 'ill': {:?}", ill_sugs);
+        let id_sugs = dict.suggest("id", 5, prox);
+        assert!(id_sugs.contains(&"I'd".to_string()), "Expected 'I'd' for 'id': {:?}", id_sugs);
+    }
+
+    #[test]
+    fn test_common_english_typos_and_non_neighbor_substitutions() {
+        let dict = get_en_binary_dict().expect("dict loaded");
+        let prox = get_en_proximity();
+
+        let cases = [
+            ("dinosaor", "dinosaur"),
+            ("seperate", "separate"),
+            ("definately", "definitely"),
+            ("becuase", "because"),
+            ("recieve", "receive"),
+            ("occured", "occurred"),
+            ("tomorow", "tomorrow"),
+            ("beleive", "believe"),
+            ("dont", "don't"),
+            ("cant", "can't"),
+            ("wont", "won't"),
+            ("im", "I'm"),
+            ("ive", "I've"),
+            ("youre", "you're"),
+            ("isnt", "isn't"),
+            ("doesnt", "doesn't"),
+        ];
+
+        for (typed, expected) in cases {
+            let sugs = dict.suggest(typed, 5, prox);
+            assert!(
+                sugs.contains(&expected.to_string()),
+                "Expected '{}' in suggestions for '{}', got {:?}",
+                expected,
+                typed,
+                sugs
+            );
+        }
     }
 
     #[test]

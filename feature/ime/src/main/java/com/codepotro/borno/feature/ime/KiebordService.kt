@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
+import android.view.WindowManager
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -28,11 +29,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.codepotro.borno.common.model.KeyDef
 import com.codepotro.borno.common.model.KeyType
 import com.codepotro.borno.common.model.KeyboardLayoutDef
@@ -58,16 +62,22 @@ import com.codepotro.borno.data.prefs.KiebordPreferences
 import com.codepotro.borno.data.prefs.KiebordPreferencesRepository
 import com.codepotro.borno.feature.ime.translit.TransliterationManagerFactory
 import com.codepotro.borno.feature.ime.action.ActionKeyResolver
+import com.codepotro.borno.feature.ime.action.AutoSpaceUtils
 import com.codepotro.borno.feature.ime.action.ActionKeyVisual
 import com.codepotro.borno.feature.ime.action.CapsModeUtils
+import com.codepotro.borno.feature.ime.action.ComposingWordUtils
 import com.codepotro.borno.feature.ime.action.InputModeResolver
 import com.codepotro.borno.feature.ime.ui.KeyboardRootView
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
 import com.codepotro.borno.feature.ime.ui.textedit.TextAction
 import com.codepotro.borno.feature.ime.ui.toolbar.ToolbarAction
 import com.codepotro.borno.feature.ime.voice.VoiceInputManager
+import com.codepotro.borno.feature.ime.voice.VoiceSessionTracker
+import com.codepotro.borno.feature.ime.voice.VoiceTextEdit
+import com.codepotro.borno.theme.GradientType
 import com.codepotro.borno.theme.KeyboardColorScheme
 import com.codepotro.borno.theme.KiebordTheme
+import com.codepotro.borno.theme.ThemeColorUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -82,16 +92,33 @@ class KiebordService : InputMethodService() {
     private var preferencesState by mutableStateOf(KiebordPreferences())
     private var currentEditorInfoState by mutableStateOf<EditorInfo?>(null)
     private lateinit var voiceInputManager: VoiceInputManager
+    private val voiceSessionTracker = VoiceSessionTracker()
+    private var isApplyingVoiceEdit: Boolean = false
 
     private val lifecycleOwner = KeyboardViewLifecycleOwner()
     private var transliterationManager: TransliterationManager =
         TransliterationManagerFactory.create("bn_borno", preferencesState.phoneticAutoCorrect) { currentInputConnection }
     private val composingBuffer = StringBuilder()
+    private var composingCursorOffset: Int = 0
+    private var composingStartOffset: Int = -1
+    private var pendingComposingStart: Int = -1
+    private var pendingComposingEnd: Int = -1
+    private var pendingComposingSel: Int = -1
+    private var lastKnownSelStart: Int = -1
+    private var lastKnownSelEnd: Int = -1
+    private var isSpacebarTrackpadActive: Boolean = false
+    private var isDeleteLongPressActive: Boolean = false
+    private var suppressRecomposeUntilMs: Long = 0L
+    private var cursorMoveRecomposeJob: kotlinx.coroutines.Job? = null
+    private var deleteRecomposeJob: kotlinx.coroutines.Job? = null
+    private var lastDeleteTapTimeMs: Long = 0L
     private val gestureDecoder = CrossLanguageGestureDecoder()
     private var lastGestureCommittedWord: String = ""
     private var isGestureAlternativeActive: Boolean = false
     private var lastSpaceTapTime: Long = 0L
     private var lastAutoSpacePunctuationTime: Long = 0L
+    private var rawNextWordPredictions: List<String> = emptyList()
+    private var nextWordManualShiftActive: Boolean = false
 
     private fun isM17nLayout(): Boolean {
         return activeLayout.processor == "m17n" ||
@@ -350,15 +377,16 @@ class KiebordService : InputMethodService() {
         personalDictionaryRepo = PersonalDictionaryRepository.getInstance(this)
         voiceInputManager = VoiceInputManager(this).apply {
             onPartialResult = { text ->
-                currentInputConnection?.setComposingText(text, 1)
+                val edit = voiceSessionTracker.onPartialResult(text, ::readTextBeforeCursorForVoice)
+                applyVoiceEdit(edit)
             }
             onFinalResult = { text ->
-                currentInputConnection?.let { ic ->
-                    ic.commitText("$text ", 1)
-                }
+                val edit = voiceSessionTracker.onFinalResult(text, ::readTextBeforeCursorForVoice)
+                applyVoiceEdit(edit)
                 updateSuggestions()
             }
             onSpeechDismissed = {
+                voiceSessionTracker.reset()
                 currentInputConnection?.finishComposingText()
             }
         }
@@ -391,9 +419,14 @@ class KiebordService : InputMethodService() {
         serviceScope.launch {
             preferencesRepo.preferencesFlow.collect { prefs ->
                 preferencesState = prefs
+                clipboardManager.updateAutoDeletePolicy(
+                    enabled = prefs.autoDeleteRecentClips,
+                    durationHours = prefs.autoDeleteRecentClipsDurationHours
+                )
                 (transliterationManager as? GenericTransliterationManager)?.isAutoCorrectEnabled = prefs.phoneticAutoCorrect
                 val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
                 colorScheme = com.codepotro.borno.theme.ThemeRepository.getInstance(this@KiebordService).getColorScheme(prefs.theme, this@KiebordService, isDark = isDark)
+                syncNavigationBarAppearance()
                 val availableMeta = layoutRepo.getAvailableLayouts().map { it.id }.toSet()
                 val enabledIds = prefs.enabledLayoutIds.toList().filter { id ->
                     id in availableMeta || id == KiebordPreferences.LAYOUT_AR_ARABIC
@@ -433,11 +466,58 @@ class KiebordService : InputMethodService() {
             val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             colorScheme = com.codepotro.borno.theme.ThemeRepository.getInstance(this).getColorScheme(preferencesState.theme, this, isDark = isDark)
         }
+        syncNavigationBarAppearance()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     private var floatingTouchableRegionInWindow by mutableStateOf<android.graphics.Region?>(null)
+
+    private fun resolveNavigationBarColor(): Color {
+        val fallback = colorScheme.containerBackground.copy(alpha = 1f)
+        val gradient = colorScheme.themeSpec?.background?.gradient
+        if (gradient != null && gradient.colors.isNotEmpty()) {
+            val hex = if (gradient.type == GradientType.LINEAR && kotlin.math.sin(Math.toRadians(gradient.angle.toDouble())) < 0.0) {
+                gradient.colors.first()
+            } else {
+                gradient.colors.last()
+            }
+            return ThemeColorUtils.parseHexColor(hex, fallback).copy(alpha = 1f)
+        }
+        return fallback
+    }
+
+    @Suppress("DEPRECATION")
+    private fun syncNavigationBarAppearance(win: Window? = window?.window) {
+        val targetWindow = win ?: return
+        try {
+            targetWindow.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+            targetWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+
+            if (preferencesState.isFloatingMode) {
+                targetWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    targetWindow.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    targetWindow.isNavigationBarContrastEnforced = false
+                }
+                val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                WindowInsetsControllerCompat(targetWindow, targetWindow.decorView).isAppearanceLightNavigationBars = !isSystemDark
+            } else {
+                val navBgColor = resolveNavigationBarColor()
+                targetWindow.navigationBarColor = navBgColor.toArgb()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    targetWindow.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    targetWindow.isNavigationBarContrastEnforced = false
+                }
+                val isDarkNavBg = ThemeColorUtils.isColorDark(navBgColor)
+                WindowInsetsControllerCompat(targetWindow, targetWindow.decorView).isAppearanceLightNavigationBars = !isDarkNavBg
+            }
+        } catch (_: Exception) {}
+    }
 
     private fun updateWindowLayoutForFloating(isFloating: Boolean) {
         try {
@@ -464,6 +544,7 @@ class KiebordService : InputMethodService() {
         super.onConfigureWindow(win, false, isCandidatesOnly)
         lifecycleOwner.attachToView(win.decorView)
         updateWindowLayoutForFloating(preferencesState.isFloatingMode)
+        syncNavigationBarAppearance(win)
     }
 
     override fun onComputeInsets(outInsets: Insets) {
@@ -512,20 +593,24 @@ class KiebordService : InputMethodService() {
         composeView.setContent {
             androidx.compose.runtime.LaunchedEffect(preferencesState.isFloatingMode) {
                 updateWindowLayoutForFloating(preferencesState.isFloatingMode)
+                syncNavigationBarAppearance()
                 window?.window?.decorView?.requestLayout()
+            }
+            androidx.compose.runtime.LaunchedEffect(colorScheme) {
+                syncNavigationBarAppearance()
             }
 
             val density = LocalDensity.current
             val navBarBottomDp = with(density) { navBarInsetBottomPx.toDp() }
 
-            val defaultPinnedActions = listOf(ToolbarAction.EMOJI, ToolbarAction.TEXT_EDIT, ToolbarAction.NUMBER_PAD, ToolbarAction.CLIPBOARD, ToolbarAction.THEME_TOGGLE)
+            val defaultPinnedActions = listOf(ToolbarAction.EMOJI, ToolbarAction.TEXT_EDIT, ToolbarAction.NUMBER_PAD, ToolbarAction.CLIPBOARD, ToolbarAction.SETTINGS)
             val pinnedToolbarActions = preferencesState.pinnedTools.mapNotNull { name ->
                 try { ToolbarAction.valueOf(name) } catch (_: Exception) { null }
-            }.distinct()
+            }.filter { it != ToolbarAction.SHARE_BORNO }.distinct()
             val pinnedSet = pinnedToolbarActions.toSet()
             val drawerToolbarActions = (preferencesState.drawerTools.mapNotNull { name ->
                 try { ToolbarAction.valueOf(name) } catch (_: Exception) { null }
-            }.filter { it !in pinnedSet } + ToolbarAction.values().filter { it !in pinnedSet }).distinct()
+            }.filter { it != ToolbarAction.SHARE_BORNO && it !in pinnedSet } + ToolbarAction.values().filter { it != ToolbarAction.SHARE_BORNO && it !in pinnedSet }).distinct()
 
             val voiceInputState by voiceInputManager.state.collectAsState()
 
@@ -566,18 +651,36 @@ class KiebordService : InputMethodService() {
                     vibrationEnabled = preferencesState.vibrateOnKeypress,
                     voiceInputState = voiceInputState,
                     onStartVoiceTyping = {
-                        currentInputConnection?.finishComposingText()
+                        finishComposing()
+                        lastGestureCommittedWord = ""
+                        isGestureAlternativeActive = false
+                        voiceSessionTracker.reset()
                         voiceInputManager.start(activeLayout.language)
                     },
                     onDismissVoiceTyping = { voiceInputManager.stop() },
                     voiceTypingEnabled = preferencesState.voiceTypingEnabled,
-                    onKeyPress = { keyDef -> performKeyFeedback(keyDef) },
+                    onKeyPress = { keyDef ->
+                        if (keyDef.type == KeyType.DELETE) {
+                            deleteRecomposeJob?.cancel()
+                            deleteRecomposeJob = null
+                            cursorMoveRecomposeJob?.cancel()
+                            cursorMoveRecomposeJob = null
+                        }
+                        performKeyFeedback(keyDef)
+                    },
                     onKeyTap = ::handleKeyTap,
                     onKeyLongPress = ::handleKeyLongPress,
                     onTextAction = ::handleTextAction,
+                    onSpacebarTrackpadStart = ::handleSpacebarTrackpadStart,
+                    onSpacebarTrackpadMove = ::handleSpacebarTrackpadMove,
+                    onSpacebarTrackpadEnd = ::handleSpacebarTrackpadEnd,
                     suggestions = activeSuggestions,
                     suggestionBarMode = preferencesState.suggestionBarMode,
                     onCandidateSelect = ::handleCandidateSelect,
+                    hasPersonalMapping = { word ->
+                        personalDictionaryRepo.findByWord(word, resolvePersonalDictLanguage()) != null
+                    },
+                    onSetMapping = ::openPersonalDictionaryForMapping,
                     onUnlearnWord = { word ->
                         userDictionaryRepo.unlearnWord(word)
                         val removedChoice = bornoSuggestionChoiceRepo.unlearnWord(word)
@@ -603,6 +706,7 @@ class KiebordService : InputMethodService() {
                     gestureTypingEnabled = preferencesState.gestureTypingEnabled && activeLayout.isQwertyBased(),
                     showGestureTrail = preferencesState.showGestureTrail,
                     longPressDelayMs = preferencesState.longPressDelayMs.toLong(),
+                    longPressPrimaryShortcutsEnabled = preferencesState.longPressPrimaryShortcutsEnabled,
                     cursorTrackpadEnabled = preferencesState.cursorTrackpadEnabled,
                     heightScalePortrait = preferencesState.keyboardHeightScale,
                     heightScaleLandscape = preferencesState.keyboardHeightScaleLandscape,
@@ -662,6 +766,7 @@ class KiebordService : InputMethodService() {
                     onDeleteSwipeMove = ::handleDeleteSwipeMove,
                     onDeleteSwipeEnd = ::handleDeleteSwipeEnd,
                     onDeleteSwipeCancel = ::handleDeleteSwipeCancel,
+                    onDeleteLongPressEnd = ::handleDeleteLongPressEnd,
                     fastDeleteEnabled = preferencesState.fastDeleteEnabled,
                     selectiveDeleteEnabled = preferencesState.selectiveDeleteEnabled,
                     spacebarSwipeMode = preferencesState.spacebarSwipeMode,
@@ -731,6 +836,8 @@ class KiebordService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         lifecycleOwner.onStart()
+        syncNavigationBarAppearance()
+        window?.window?.decorView?.let { ViewCompat.requestApplyInsets(it) }
         val info = currentEditorInfoState ?: currentInputEditorInfo
         if (!InputModeResolver.isPasswordField(info)) {
             clipboardManager.syncFromSystemClipboard(this)
@@ -738,17 +845,62 @@ class KiebordService : InputMethodService() {
                 delay(150)
                 clipboardManager.syncFromSystemClipboard(this@KiebordService)
             }
+        } else {
+            clipboardManager.purgeExpiredClips()
+        }
+    }
+
+    private fun readTextBeforeCursorForVoice(length: Int): String? {
+        if (length <= 0) return ""
+        val ic = currentInputConnection ?: return null
+        return try {
+            ic.getTextBeforeCursor(length, 0)?.toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun applyVoiceEdit(edit: VoiceTextEdit) {
+        if (edit.isNoOp) return
+        val ic = currentInputConnection ?: return
+        isApplyingVoiceEdit = true
+        try {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                if (edit.deleteBeforeCursor > 0) {
+                    ic.deleteSurroundingText(edit.deleteBeforeCursor, 0)
+                }
+                if (edit.textToInsert.isNotEmpty()) {
+                    ic.commitText(edit.textToInsert, 1)
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        } finally {
+            isApplyingVoiceEdit = false
+        }
+    }
+
+    private fun stopVoiceTypingSession() {
+        if (::voiceInputManager.isInitialized && voiceInputManager.isListening) {
+            voiceInputManager.stop()
+        } else {
+            voiceSessionTracker.reset()
         }
     }
 
     override fun onWindowHidden() {
+        stopVoiceTypingSession()
         finishComposing()
+        lastDeletedBatchState = null
         super.onWindowHidden()
         navBarInsetBottomPx = 0
         lifecycleOwner.onStop()
     }
 
     override fun onFinishInput() {
+        stopVoiceTypingSession()
         finishComposing()
         super.onFinishInput()
     }
@@ -760,14 +912,21 @@ class KiebordService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (!::voiceInputManager.isInitialized || !voiceInputManager.isListening) {
+            voiceSessionTracker.reset()
+        }
         if (KiebordPreferences.isAdaptiveTheme(preferencesState.theme)) {
             val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             colorScheme = com.codepotro.borno.theme.ThemeRepository.getInstance(this).getColorScheme(preferencesState.theme, this, isDark = isDark)
         }
+        syncNavigationBarAppearance()
         currentEditorInfoState = info
+        lastDeletedBatchState = null
         val isPass = InputModeResolver.isPasswordField(info)
         if (!isPass) {
             clipboardManager.syncFromSystemClipboard(this)
+        } else {
+            clipboardManager.purgeExpiredClips()
         }
         if (PredefinedLayouts.isBornoEasy(activeLayout.id) && !isPass) {
             val before = currentInputConnection?.getTextBeforeCursor(10, 0)?.toString() ?: ""
@@ -810,7 +969,17 @@ class KiebordService : InputMethodService() {
             shiftState = ShiftState.UNSHIFTED
         }
         getTransliterationManager().reset()
-        composingBuffer.clear()
+        clearComposingState()
+        isSpacebarTrackpadActive = false
+        isDeleteLongPressActive = false
+        cursorMoveRecomposeJob?.cancel()
+        cursorMoveRecomposeJob = null
+        deleteRecomposeJob?.cancel()
+        deleteRecomposeJob = null
+        lastDeleteTapTimeMs = 0L
+        suppressRecomposeUntilMs = 0L
+        lastKnownSelStart = info?.initialSelStart ?: -1
+        lastKnownSelEnd = info?.initialSelEnd ?: -1
         lastGestureCommittedWord = ""
         isGestureAlternativeActive = false
         lastSpaceTapTime = 0L
@@ -818,7 +987,12 @@ class KiebordService : InputMethodService() {
         selectionAnchor = null
         selectionCursor = null
         if (!isPass) {
-            updateSuggestions()
+            val recomposed = if (lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                recomposeWordAtCursor(currentInputConnection, lastKnownSelStart, lastKnownSelEnd)
+            } else {
+                recomposeWordAtCursor()
+            }
+            updateSuggestions(knownNotInWord = !recomposed && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd)
         } else {
             activeSuggestions = emptyList()
         }
@@ -833,17 +1007,45 @@ class KiebordService : InputMethodService() {
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        lastKnownSelStart = newSelStart
+        lastKnownSelEnd = newSelEnd
+        if ((::voiceInputManager.isInitialized && voiceInputManager.isListening) || isApplyingVoiceEdit) {
+            return
+        }
         if (PredefinedLayouts.isBornoEasy(activeLayout.id) && composingBuffer.isEmpty()) {
             val before = currentInputConnection?.getTextBeforeCursor(10, 0)?.toString() ?: ""
             updateBornoEasyStateFromText(before)
         }
         val translitMgr = getTransliterationManager()
-        val isComposing = translitMgr.isComposing || composingBuffer.isNotEmpty()
+        val ic = currentInputConnection
+        val info = currentEditorInfoState ?: currentInputEditorInfo
+        val isPassOrPin = InputModeResolver.isPasswordField(info) ||
+                InputModeResolver.isDirectCommit(info) ||
+                PredefinedLayouts.isNumberLayout(activeLayout.id)
 
-        if (isComposing) {
-            // When typing normally, the cursor stays collapsed at the end of the candidate region.
-            // If the user touched another position, the cursor or selection moved away from candidatesEnd,
-            // or the composing span was cleared/invalidated by the host view.
+        if (isDeleteLongPressActive || isSwipeDeleting) {
+            if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
+                ic?.finishComposingText()
+            }
+            return
+        }
+        if (isSpacebarTrackpadActive || SystemClock.uptimeMillis() < suppressRecomposeUntilMs) {
+            if (composingBuffer.isEmpty() && !translitMgr.isComposing && candidatesStart >= 0 && candidatesEnd > candidatesStart) {
+                ic?.finishComposingText()
+            }
+            return
+        }
+
+        val isStaleSelectionCollapse = oldSelStart != oldSelEnd &&
+                newSelStart == newSelEnd &&
+                candidatesStart < 0 &&
+                candidatesEnd < 0
+
+        if (translitMgr.isComposing) {
+            if (isStaleSelectionCollapse) {
+                return
+            }
+            // For active phonetic/m17n transliteration, moving away from candidatesEnd commits it.
             val cursorMovedAway = candidatesStart < 0 ||
                     candidatesEnd < 0 ||
                     newSelStart != candidatesEnd ||
@@ -852,36 +1054,131 @@ class KiebordService : InputMethodService() {
                     newSelEnd > candidatesEnd
 
             if (cursorMovedAway) {
-                val ic = currentInputConnection
-                val wordToLearn = when {
-                    translitMgr.isComposing -> translitMgr.currentTransliteration.trim()
-                    composingBuffer.isNotEmpty() -> BengaliBstiEngine.cleanPending(composingBuffer.toString()).trim()
-                    else -> ""
-                }
+                val wordToLearn = translitMgr.currentTransliteration.trim()
                 if (canLearnFromCurrentEditor() && wordToLearn.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
                     val prevWord = getPrecedingWord(excludeComposing = true).takeIf { it.isNotBlank() }
                     userDictionaryRepo.recordWord(wordToLearn, prevWord)
                 }
 
                 translitMgr.reset()
-                composingBuffer.clear()
+                clearComposingState()
                 lastGestureCommittedWord = ""
                 isGestureAlternativeActive = false
 
                 ic?.finishComposingText()
-                val info = currentEditorInfoState ?: currentInputEditorInfo
-                val isPassOrPin = InputModeResolver.isPasswordField(info) || InputModeResolver.isDirectCommit(info) || PredefinedLayouts.isNumberLayout(activeLayout.id)
                 if (!isPassOrPin) {
-                    updateSuggestions()
+                    val collapsed = newSelStart == newSelEnd
+                    val recomposed = if (collapsed) recomposeWordAtCursor(ic, newSelStart, newSelEnd) else false
+                    if (shiftState != ShiftState.CAPS_LOCK) {
+                        updateAutoCapitalizationState()
+                    }
+                    updateSuggestions(knownNotInWord = collapsed && !recomposed)
                 } else {
                     activeSuggestions = emptyList()
                 }
                 return
             }
+            return
+        }
+
+        if (composingBuffer.isNotEmpty()) {
+            if (isStaleSelectionCollapse) {
+                return
+            }
+            val cursorInsideComposing = newSelStart == newSelEnd &&
+                    candidatesStart >= 0 &&
+                    candidatesEnd > candidatesStart &&
+                    newSelStart in candidatesStart..candidatesEnd
+
+            if (cursorInsideComposing) {
+                pendingComposingStart = -1
+                pendingComposingEnd = -1
+                pendingComposingSel = -1
+                composingStartOffset = candidatesStart
+                val spanLen = candidatesEnd - candidatesStart
+                if (spanLen == composingBuffer.length) {
+                    val newOffset = (newSelStart - candidatesStart).coerceIn(0, composingBuffer.length)
+                    val offsetChanged = newOffset != composingCursorOffset
+                    composingCursorOffset = newOffset
+                    if (offsetChanged && !isPassOrPin && activeSuggestions.isEmpty()) {
+                        updateSuggestions()
+                    }
+                    return
+                }
+                // Composing span length changed externally; re-sync with editor text.
+                clearComposingState()
+                if (!isPassOrPin) {
+                    val recomposed = recomposeWordAtCursor(ic, newSelStart, newSelEnd)
+                    updateSuggestions(knownNotInWord = !recomposed)
+                }
+                return
+            }
+
+            // Guard against in-flight onUpdateSelection(-1, -1) callbacks or editors that
+            // don't echo candidatesStart back after setComposingRegion.
+            if (newSelStart == newSelEnd && candidatesStart < 0 && candidatesEnd < 0) {
+                if (pendingComposingStart >= 0 && newSelStart == pendingComposingSel) {
+                    return
+                }
+                val composingEndOffset = composingStartOffset + composingBuffer.length
+                if (composingStartOffset >= 0 && newSelStart in composingStartOffset..composingEndOffset) {
+                    composingCursorOffset = (newSelStart - composingStartOffset).coerceIn(0, composingBuffer.length)
+                    if (pendingComposingStart < 0) {
+                        val ok = try {
+                            ic?.setComposingRegion(composingStartOffset, composingEndOffset) ?: false
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (ok) {
+                            pendingComposingStart = composingStartOffset
+                            pendingComposingEnd = composingEndOffset
+                            pendingComposingSel = newSelStart
+                        }
+                    }
+                    if (!isPassOrPin && activeSuggestions.isEmpty()) {
+                        updateSuggestions()
+                    }
+                    return
+                }
+            }
+
+            // Cursor moved outside the active composing region, selection became non-empty,
+            // or the host editor invalidated the composing span.
+            val wordToLearn = BengaliBstiEngine.cleanPending(composingBuffer.toString()).trim()
+            if (canLearnFromCurrentEditor() && wordToLearn.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
+                val prevWord = getPrecedingWord(excludeComposing = true).takeIf { it.isNotBlank() }
+                userDictionaryRepo.recordWord(wordToLearn, prevWord)
+            }
+
+            clearComposingState()
+            lastGestureCommittedWord = ""
+            isGestureAlternativeActive = false
+
+            val collapsed = newSelStart == newSelEnd
+            var recomposed = false
+            ic?.beginBatchEdit()
+            try {
+                if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
+                    ic?.finishComposingText()
+                }
+                if (!isPassOrPin && collapsed) {
+                    recomposed = recomposeWordAtCursor(ic, newSelStart, newSelEnd)
+                }
+            } finally {
+                ic?.endBatchEdit()
+            }
+            if (!isPassOrPin) {
+                if (shiftState != ShiftState.CAPS_LOCK) {
+                    updateAutoCapitalizationState()
+                }
+                updateSuggestions(knownNotInWord = collapsed && !recomposed)
+            } else {
+                activeSuggestions = emptyList()
+            }
+            return
         }
 
         if (isGestureAlternativeActive && lastGestureCommittedWord.isNotEmpty()) {
-            val ic = currentInputConnection
             val textBefore = ic?.getTextBeforeCursor(lastGestureCommittedWord.length + 1, 0)?.toString() ?: ""
             if (textBefore.endsWith(lastGestureCommittedWord)) {
                 return
@@ -890,22 +1187,34 @@ class KiebordService : InputMethodService() {
                 lastGestureCommittedWord = ""
             }
         }
-        val info = currentEditorInfoState ?: currentInputEditorInfo
-        val isPassOrPin = InputModeResolver.isPasswordField(info) || InputModeResolver.isDirectCommit(info) || PredefinedLayouts.isNumberLayout(activeLayout.id)
-        if (!translitMgr.isComposing && composingBuffer.isEmpty() && !isPassOrPin) {
-            updateSuggestions()
+        if (!isPassOrPin) {
+            val collapsed = newSelStart == newSelEnd
+            val recomposed = if (collapsed) recomposeWordAtCursor(ic, newSelStart, newSelEnd) else false
             if (shiftState != ShiftState.CAPS_LOCK) {
                 updateAutoCapitalizationState()
             }
+            updateSuggestions(knownNotInWord = collapsed && !recomposed)
         }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        isSpacebarTrackpadActive = false
+        isDeleteLongPressActive = false
+        cursorMoveRecomposeJob?.cancel()
+        cursorMoveRecomposeJob = null
+        deleteRecomposeJob?.cancel()
+        deleteRecomposeJob = null
+        lastDeleteTapTimeMs = 0L
+        suppressRecomposeUntilMs = 0L
         finishComposing()
+        lastKnownSelStart = -1
+        lastKnownSelEnd = -1
+        lastDeletedBatchState = null
         super.onFinishInputView(finishingInput)
         if (::voiceInputManager.isInitialized) {
             voiceInputManager.stop()
         }
+        voiceSessionTracker.reset()
         lastGestureCommittedWord = ""
         isGestureAlternativeActive = false
         lastSpaceTapTime = 0L
@@ -1030,9 +1339,15 @@ class KiebordService : InputMethodService() {
         updateSuggestions()
     }
 
+    private fun getMainActivityClass(): Class<*> {
+        return runCatching {
+            Class.forName("${packageName}.MainActivity")
+        }.getOrNull() ?: Class.forName("com.codepotro.borno.kiebord.MainActivity")
+    }
+
     fun openLanguagesSettings() {
         try {
-            val intent = Intent(this, Class.forName("com.codepotro.borno.kiebord.MainActivity")).apply {
+            val intent = Intent(this, getMainActivityClass()).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_to", "layouts")
             }
@@ -1042,7 +1357,7 @@ class KiebordService : InputMethodService() {
 
     fun openThemeSettings() {
         try {
-            val intent = Intent(this, Class.forName("com.codepotro.borno.kiebord.MainActivity")).apply {
+            val intent = Intent(this, getMainActivityClass()).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_to", "themes")
             }
@@ -1052,9 +1367,30 @@ class KiebordService : InputMethodService() {
 
     fun openClipboardSettings() {
         try {
-            val intent = Intent(this, Class.forName("com.codepotro.borno.kiebord.MainActivity")).apply {
+            val intent = Intent(this, getMainActivityClass()).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("navigate_to", "clipboard")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {}
+    }
+
+    private fun resolvePersonalDictLanguage(): String = when {
+        isBanglaLayout(activeLayout) -> com.codepotro.borno.data.dictionary.PersonalDictionaryEntry.LANG_BN
+        isEnglishLayout(activeLayout) -> com.codepotro.borno.data.dictionary.PersonalDictionaryEntry.LANG_EN
+        else -> com.codepotro.borno.data.dictionary.PersonalDictionaryEntry.LANG_ALL
+    }
+
+    fun openPersonalDictionaryForMapping(word: String) {
+        val cleanWord = word.trim()
+        if (cleanWord.isEmpty()) return
+        try {
+            val intent = Intent(this, getMainActivityClass()).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("navigate_to", "personal_dictionary")
+                putExtra("prefill_phrase", cleanWord)
+                putExtra("prefill_language", resolvePersonalDictLanguage())
+                putExtra("focus_shortcut", true)
             }
             startActivity(intent)
         } catch (_: Exception) {}
@@ -1065,6 +1401,139 @@ class KiebordService : InputMethodService() {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showInputMethodPicker()
         } catch (_: Exception) {}
+    }
+
+    private fun clearComposingState() {
+        composingBuffer.clear()
+        composingCursorOffset = 0
+        composingStartOffset = -1
+        pendingComposingStart = -1
+        pendingComposingEnd = -1
+        pendingComposingSel = -1
+    }
+
+    private fun isComposingAllowedForCurrentEditor(): Boolean {
+        if (isSymbolsMode || PredefinedLayouts.isNumberLayout(activeLayout.id)) return false
+        val info = currentEditorInfoState ?: currentInputEditorInfo
+        if (InputModeResolver.isPasswordField(info) || InputModeResolver.isDirectCommit(info)) return false
+        return true
+    }
+
+    private fun isRecomposableWordChar(c: Char): Boolean {
+        return when {
+            activeLayout.id == "bn_probhat" || activeLayout.processor == "bn_fixed" -> isBengaliChar(c.toString())
+            activeLayout.id == "bn_easy" -> isBengaliChar(c.toString()) || c == '\u200C' || c == '\u200D'
+            isTransliterationLayout() && isBanglaLayout(activeLayout) ->
+                isBengaliChar(c.toString()) || c == '\u200C' || c == '\u200D'
+            else -> isComposingLetter(c.toString(), activeLayout)
+        }
+    }
+
+    private fun recomposeWordAtCursor(
+        ic: InputConnection? = currentInputConnection,
+        selStart: Int? = null,
+        selEnd: Int? = null
+    ): Boolean {
+        if ((::voiceInputManager.isInitialized && voiceInputManager.isListening) || isApplyingVoiceEdit) return false
+        if (isDeleteLongPressActive || isSwipeDeleting || isSpacebarTrackpadActive || SystemClock.uptimeMillis() < suppressRecomposeUntilMs) return false
+        if (ic == null || !isComposingAllowedForCurrentEditor()) return false
+        if (selStart != null && selEnd != null && selStart != selEnd) return false
+        if (selStart == null || selEnd == null) {
+            if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        }
+        if (isTransliterationLayout() && getTransliterationManager().isComposing) return false
+
+        // Fetch text around cursor AND absolute cursor offset atomically so setComposingRegion
+        // can never be misaligned with a stale selStart/lastKnownSelStart (which would underline
+        // spaces/wrong characters and corrupt the sentence on edit/delete).
+        var textBefore: String? = null
+        var textAfter: String? = null
+        var cursorPos = -1
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val surrounding = try { ic.getSurroundingText(64, 64, 0) } catch (_: Exception) { null }
+            if (surrounding != null) {
+                val sStart = surrounding.selectionStart
+                val sEnd = surrounding.selectionEnd
+                val sText = surrounding.text
+                if (sStart != sEnd) return false
+                if (sStart >= 0 && sStart <= sText.length && surrounding.offset >= 0) {
+                    textBefore = sText.subSequence(0, sStart).toString()
+                    textAfter = sText.subSequence(sStart, sText.length).toString()
+                    cursorPos = surrounding.offset + sStart
+                }
+            }
+        }
+
+        if (textBefore == null || textAfter == null || cursorPos < 0) {
+            val ext = try { ic.getExtractedText(ExtractedTextRequest(), 0) } catch (_: Exception) { null }
+            val extText = ext?.text
+            if (ext != null && extText != null) {
+                if (ext.selectionStart != ext.selectionEnd) return false
+                val relCursor = ext.selectionStart
+                if (relCursor >= 0 && relCursor <= extText.length && ext.startOffset >= 0) {
+                    textBefore = extText.subSequence((relCursor - 64).coerceAtLeast(0), relCursor).toString()
+                    textAfter = extText.subSequence(relCursor, (relCursor + 64).coerceAtMost(extText.length)).toString()
+                    cursorPos = ext.startOffset + relCursor
+                }
+            }
+        }
+
+        // Never guess a composing region when the editor cannot report an atomic cursor position.
+        if (textBefore == null || textAfter == null || cursorPos < 0) return false
+
+        val around = ComposingWordUtils.extractWordAroundCursor(textBefore, textAfter, ::isRecomposableWordChar)
+            ?: return false
+        if (around.charsBeforeCursor <= 0) return false
+        if (cursorPos < around.charsBeforeCursor) return false
+
+        val wordStart = cursorPos - around.charsBeforeCursor
+        val wordEnd = cursorPos + around.charsAfterCursor
+        lastKnownSelStart = cursorPos
+        lastKnownSelEnd = cursorPos
+
+        if (composingBuffer.toString() == around.word && composingStartOffset == wordStart) {
+            composingCursorOffset = around.charsBeforeCursor
+            return true
+        }
+
+        val ok = try {
+            ic.setComposingRegion(wordStart, wordEnd)
+        } catch (_: Exception) {
+            false
+        }
+        if (ok) {
+            composingBuffer.clear()
+            composingBuffer.append(around.word)
+            composingCursorOffset = around.charsBeforeCursor
+            composingStartOffset = wordStart
+            pendingComposingStart = wordStart
+            pendingComposingEnd = wordEnd
+            pendingComposingSel = cursorPos
+            return true
+        }
+        return false
+    }
+
+    private fun syncComposingTextToEditor(ic: InputConnection, newText: String, newCursorOffset: Int) {
+        if (newText.isEmpty()) {
+            ic.setComposingText("", 1)
+            ic.finishComposingText()
+            clearComposingState()
+            return
+        }
+        composingBuffer.clear()
+        composingBuffer.append(newText)
+        composingCursorOffset = newCursorOffset.coerceIn(0, newText.length)
+        if (composingCursorOffset == newText.length || composingStartOffset < 0) {
+            ic.setComposingText(newText, 1)
+        } else {
+            val targetCursor = composingStartOffset + composingCursorOffset
+            ic.beginBatchEdit()
+            ic.setComposingText(newText, 1)
+            ic.setSelection(targetCursor, targetCursor)
+            ic.endBatchEdit()
+        }
     }
 
     private fun finishComposing() {
@@ -1090,7 +1559,7 @@ class KiebordService : InputMethodService() {
             if (composingBuffer.contains("\u200B")) {
                 ic?.setComposingText(clean, 1)
             }
-            composingBuffer.clear()
+            clearComposingState()
             wasComposing = true
         }
         if (wasComposing) {
@@ -1175,6 +1644,13 @@ class KiebordService : InputMethodService() {
     }
 
     private fun handleKeyTap(key: KeyDef) {
+        isSpacebarTrackpadActive = false
+        isDeleteLongPressActive = false
+        cursorMoveRecomposeJob?.cancel()
+        cursorMoveRecomposeJob = null
+        deleteRecomposeJob?.cancel()
+        deleteRecomposeJob = null
+        suppressRecomposeUntilMs = 0L
         if (::voiceInputManager.isInitialized && voiceInputManager.isListening) {
             voiceInputManager.stop()
         }
@@ -1183,6 +1659,7 @@ class KiebordService : InputMethodService() {
         if (key.type != KeyType.DELETE) {
             lastGestureCommittedWord = ""
             isGestureAlternativeActive = false
+            lastDeleteTapTimeMs = 0L
         }
         if (key.type != KeyType.SPACE) {
             lastSpaceTapTime = 0L
@@ -1194,6 +1671,7 @@ class KiebordService : InputMethodService() {
 
         when (key.type) {
             KeyType.CHARACTER -> {
+                lastDeletedBatchState = null
                 val effectiveShift = when {
                     !activeLayout.hasShiftKey() || isDedicatedNumberKey(key) -> ShiftState.UNSHIFTED
                     else -> shiftState
@@ -1203,7 +1681,8 @@ class KiebordService : InputMethodService() {
 
                 val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
                 val isPass = InputModeResolver.isPasswordField(editorInfo)
-                val isDirect = isPass || InputModeResolver.isDirectCommit(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)
+                val isDirect = isPass || PredefinedLayouts.isNumberLayout(activeLayout.id) ||
+                        (InputModeResolver.isDirectCommit(editorInfo) && !isTransliterationLayout())
 
                 if (isDirect) {
                     composingBuffer.clear()
@@ -1233,13 +1712,22 @@ class KiebordService : InputMethodService() {
                     isTransliterationLayout() -> {
                         if (isTransliterableChar(text) || isBengaliOrModifier(text) || isExtraCompositionChar(text)) {
                             val translitMgr = getTransliterationManager()
-                            if (!translitMgr.isComposing && shouldRemoveSpaceBeforePunctuation(text)) {
-                                val textBefore = ic.getTextBeforeCursor(1, 0)
-                                if (textBefore != null && textBefore.endsWith(" ")) {
-                                    ic.deleteSurroundingText(1, 0)
+                            ic.beginBatchEdit()
+                            try {
+                                if (!translitMgr.isComposing && composingBuffer.isNotEmpty()) {
+                                    ic.finishComposingText()
+                                    clearComposingState()
                                 }
+                                if (!translitMgr.isComposing && shouldRemoveSpaceBeforePunctuation(text)) {
+                                    val textBefore = ic.getTextBeforeCursor(1, 0)
+                                    if (textBefore != null && textBefore.endsWith(" ")) {
+                                        ic.deleteSurroundingText(1, 0)
+                                    }
+                                }
+                                translitMgr.handleCharacter(text)
+                            } finally {
+                                ic.endBatchEdit()
                             }
-                            translitMgr.handleCharacter(text)
                         } else {
                             val translitMgr = getTransliterationManager()
                             val word = translitMgr.currentTransliteration.trim().trimEnd { isPunctuationChar(it) }
@@ -1259,8 +1747,18 @@ class KiebordService : InputMethodService() {
                             finishComposing()
                             commitCharacterWithPunctuationHandling(ic, text)
                         } else if (isComposingLetter(text, activeLayout)) {
-                            composingBuffer.append(text)
-                            ic.setComposingText(composingBuffer.toString(), 1)
+                            if (composingBuffer.isEmpty() || composingCursorOffset == composingBuffer.length) {
+                                composingBuffer.append(text)
+                                composingCursorOffset = composingBuffer.length
+                                ic.setComposingText(composingBuffer.toString(), 1)
+                            } else {
+                                val (updated, newOffset) = ComposingWordUtils.insertAtCursor(
+                                    composingBuffer.toString(),
+                                    composingCursorOffset,
+                                    text
+                                )
+                                syncComposingTextToEditor(ic, updated, newOffset)
+                            }
                         } else {
                             val word = composingBuffer.toString().trim()
                             if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && word.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
@@ -1274,8 +1772,18 @@ class KiebordService : InputMethodService() {
                     // Bengali Probhat layout
                     activeLayout.id == "bn_probhat" -> {
                         if (isBengaliChar(text)) {
-                            composingBuffer.append(text)
-                            ic.setComposingText(composingBuffer.toString(), 1)
+                            if (composingBuffer.isEmpty() || composingCursorOffset == composingBuffer.length) {
+                                composingBuffer.append(text)
+                                composingCursorOffset = composingBuffer.length
+                                ic.setComposingText(composingBuffer.toString(), 1)
+                            } else {
+                                val (updated, newOffset) = ComposingWordUtils.insertAtCursor(
+                                    composingBuffer.toString(),
+                                    composingCursorOffset,
+                                    text
+                                )
+                                syncComposingTextToEditor(ic, updated, newOffset)
+                            }
                         } else {
                             val word = composingBuffer.toString().trim()
                             if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && word.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
@@ -1293,9 +1801,20 @@ class KiebordService : InputMethodService() {
                             isBornoEasyKarMode = false
                             bornoEasyTypedCluster = ""
                         } else if (isBengaliChar(text) || text == "\u200C" || text == "\u200D") {
-                            composingBuffer.append(text)
-                            ic.setComposingText(composingBuffer.toString(), 1)
-                            updateBornoEasyStateFromText(composingBuffer.toString())
+                            if (composingBuffer.isEmpty() || composingCursorOffset == composingBuffer.length) {
+                                composingBuffer.append(text)
+                                composingCursorOffset = composingBuffer.length
+                                ic.setComposingText(composingBuffer.toString(), 1)
+                                updateBornoEasyStateFromText(composingBuffer.toString())
+                            } else {
+                                val (updated, newOffset) = ComposingWordUtils.insertAtCursor(
+                                    composingBuffer.toString(),
+                                    composingCursorOffset,
+                                    text
+                                )
+                                syncComposingTextToEditor(ic, updated, newOffset)
+                                updateBornoEasyStateFromText(updated.substring(0, newOffset))
+                            }
                         } else {
                             val word = composingBuffer.toString().trim()
                             if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && word.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
@@ -1311,24 +1830,34 @@ class KiebordService : InputMethodService() {
                     // Bengali National (BSTI) layout
                     activeLayout.processor == "bn_fixed" -> {
                         if (isBengaliChar(text)) {
-                            composingBuffer.append(text)
-                            val isTraditional = preferencesState.traditionalMode
-                            val transformed = if (text == "র্" && isTraditional) {
-                                BengaliBstiEngine.applyRephReordering(composingBuffer.toString())
-                            } else {
-                                var res = composingBuffer.toString()
-                                var idx = 0
-                                val isMacro = text.length > 1
-                                while (idx < text.length) {
-                                    val cp = text.codePointAt(idx)
-                                    res = BengaliBstiEngine.applyBstiRules(res, cp, isTraditional, isMacro)
-                                    idx += Character.charCount(cp)
+                            if (composingBuffer.isEmpty() || composingCursorOffset == composingBuffer.length) {
+                                composingBuffer.append(text)
+                                val isTraditional = preferencesState.traditionalMode
+                                val transformed = if (text == "র্" && isTraditional) {
+                                    BengaliBstiEngine.applyRephReordering(composingBuffer.toString())
+                                } else {
+                                    var res = composingBuffer.toString()
+                                    var idx = 0
+                                    val isMacro = text.length > 1
+                                    while (idx < text.length) {
+                                        val cp = text.codePointAt(idx)
+                                        res = BengaliBstiEngine.applyBstiRules(res, cp, isTraditional, isMacro)
+                                        idx += Character.charCount(cp)
+                                    }
+                                    res
                                 }
-                                res
+                                composingBuffer.clear()
+                                composingBuffer.append(transformed)
+                                composingCursorOffset = composingBuffer.length
+                                ic.setComposingText(composingBuffer.toString(), 1)
+                            } else {
+                                val (updated, newOffset) = ComposingWordUtils.insertAtCursor(
+                                    composingBuffer.toString(),
+                                    composingCursorOffset,
+                                    text
+                                )
+                                syncComposingTextToEditor(ic, updated, newOffset)
                             }
-                            composingBuffer.clear()
-                            composingBuffer.append(transformed)
-                            ic.setComposingText(composingBuffer.toString(), 1)
                         } else {
                             val cleanWord = BengaliBstiEngine.cleanPending(composingBuffer.toString().trim())
                             if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && cleanWord.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
@@ -1381,6 +1910,15 @@ class KiebordService : InputMethodService() {
                         ShiftState.ONE_SHOT
                     }
                 }
+                if (activeLayout.hasShiftKey() &&
+                    !isTransliterationLayout() &&
+                    composingBuffer.isEmpty() &&
+                    !getTransliterationManager().isComposing &&
+                    rawNextWordPredictions.isNotEmpty()
+                ) {
+                    nextWordManualShiftActive = true
+                    refreshNextWordSuggestionCasing()
+                }
             }
             KeyType.DELETE -> {
                 if (shiftState == ShiftState.ONE_SHOT) {
@@ -1392,7 +1930,21 @@ class KiebordService : InputMethodService() {
 
                 val selectedText = ic.getSelectedText(0)
                 if (!selectedText.isNullOrEmpty()) {
+                    val translitMgr = getTransliterationManager()
+                    if (translitMgr.isComposing) {
+                        translitMgr.reset()
+                    }
+                    if (composingBuffer.isNotEmpty()) {
+                        clearComposingState()
+                    }
+                    suppressRecomposeUntilMs = SystemClock.uptimeMillis() + 250L
+                    ic.finishComposingText()
                     ic.commitText("", 1)
+                    activeSuggestions = emptyList()
+                    return
+                }
+
+                if (!isPass && isTransliterationLayout() && getTransliterationManager().handleDelete()) {
                     if (!isDirect) updateSuggestions() else activeSuggestions = emptyList()
                     return
                 }
@@ -1400,13 +1952,17 @@ class KiebordService : InputMethodService() {
                 if (isDirect) {
                     composingBuffer.clear()
                     try {
-                        ic.beginBatchEdit()
-                        val textBefore = ic.getTextBeforeCursor(16, 0)
-                        val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
-                        val deleted = ic.deleteSurroundingText(deleteLen, 0)
-                        ic.endBatchEdit()
-                        if (!deleted || editorInfo?.inputType == InputType.TYPE_NULL) {
+                        if (editorInfo?.inputType == InputType.TYPE_NULL) {
                             sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
+                        } else {
+                            ic.beginBatchEdit()
+                            val textBefore = ic.getTextBeforeCursor(16, 0)
+                            val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
+                            val deleted = ic.deleteSurroundingText(deleteLen, 0)
+                            ic.endBatchEdit()
+                            if (!deleted) {
+                                sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
+                            }
                         }
                     } catch (_: Exception) {
                         try {
@@ -1430,36 +1986,71 @@ class KiebordService : InputMethodService() {
                 }
                 // If composing in English, Bengali Probhat or National
                 if (composingBuffer.isNotEmpty()) {
-                    composingBuffer.deleteCharAt(composingBuffer.length - 1)
-                    if (composingBuffer.endsWith("\u200B")) {
-                        composingBuffer.deleteCharAt(composingBuffer.length - 1)
+                    val deletion = ComposingWordUtils.deleteBeforeCursor(
+                        composingBuffer.toString(),
+                        composingCursorOffset
+                    )
+                    if (deletion != null) {
+                        lastDeleteTapTimeMs = SystemClock.uptimeMillis()
+                        val (updated, newOffset) = deletion
+                        syncComposingTextToEditor(ic, updated, newOffset)
+                        if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
+                            updateBornoEasyStateFromText(
+                                if (composingBuffer.isNotEmpty()) {
+                                    composingBuffer.substring(0, composingCursorOffset.coerceIn(0, composingBuffer.length))
+                                } else ""
+                            )
+                        }
+                        updateSuggestions()
+                        return
                     }
-                    if (composingBuffer.isEmpty()) {
-                        ic.setComposingText("", 1)
-                        ic.finishComposingText()
-                    } else {
-                        ic.setComposingText(composingBuffer.toString(), 1)
-                    }
-                    if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
-                        updateBornoEasyStateFromText(composingBuffer.toString())
-                    }
-                    updateSuggestions()
-                    return
+                    // Cursor is at offset 0 of the composing word: finish composing and delete before word.
+                    finishComposing()
                 }
+
+                val nowMs = SystemClock.uptimeMillis()
+                val isRapidDeleteTap = (nowMs - lastDeleteTapTimeMs) < 180L
+                lastDeleteTapTimeMs = nowMs
 
                 val textBefore = ic.getTextBeforeCursor(16, 0)
                 val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
                 val deleted = ic.deleteSurroundingText(deleteLen, 0)
+                if (deleted && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                    lastKnownSelStart = (lastKnownSelStart - deleteLen).coerceAtLeast(0)
+                    lastKnownSelEnd = lastKnownSelStart
+                }
                 if (!deleted && (InputModeResolver.isDirectCommit(editorInfo) || editorInfo?.inputType == InputType.TYPE_NULL)) {
                     sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
                 }
-                if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
-                    val before = ic.getTextBeforeCursor(10, 0)?.toString() ?: ""
-                    updateBornoEasyStateFromText(before)
-                }
-                updateSuggestions()
-                if (shiftState != ShiftState.CAPS_LOCK) {
-                    updateAutoCapitalizationState()
+                if (isRapidDeleteTap) {
+                    activeSuggestions = emptyList()
+                    suppressRecomposeUntilMs = nowMs + 180L
+                    deleteRecomposeJob?.cancel()
+                    deleteRecomposeJob = serviceScope.launch {
+                        kotlinx.coroutines.delay(180L)
+                        if (isDeleteLongPressActive) return@launch
+                        suppressRecomposeUntilMs = 0L
+                        val currentIc = currentInputConnection ?: return@launch
+                        if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
+                            val before = currentIc.getTextBeforeCursor(10, 0)?.toString() ?: ""
+                            updateBornoEasyStateFromText(before)
+                        }
+                        val recomposed = recomposeWordAtCursor(currentIc, lastKnownSelStart, lastKnownSelEnd)
+                        if (shiftState != ShiftState.CAPS_LOCK) {
+                            updateAutoCapitalizationState()
+                        }
+                        updateSuggestions(knownNotInWord = !recomposed)
+                    }
+                } else {
+                    if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
+                        val before = ic.getTextBeforeCursor(10, 0)?.toString() ?: ""
+                        updateBornoEasyStateFromText(before)
+                    }
+                    val recomposed = recomposeWordAtCursor(ic)
+                    if (shiftState != ShiftState.CAPS_LOCK) {
+                        updateAutoCapitalizationState()
+                    }
+                    updateSuggestions(knownNotInWord = !recomposed)
                 }
             }
             KeyType.ACTION -> {
@@ -1498,7 +2089,8 @@ class KiebordService : InputMethodService() {
             KeyType.SPACE -> {
                 val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
                 val isPass = InputModeResolver.isPasswordField(editorInfo)
-                val isDirect = isPass || InputModeResolver.isDirectCommit(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)
+                val isDirect = isPass || PredefinedLayouts.isNumberLayout(activeLayout.id) ||
+                        (InputModeResolver.isDirectCommit(editorInfo) && !(isTransliterationLayout() && getTransliterationManager().isComposing))
 
                 if (isDirect) {
                     composingBuffer.clear()
@@ -1540,18 +2132,30 @@ class KiebordService : InputMethodService() {
                     translitMgr.reset()
                     lastSpaceTapTime = SystemClock.uptimeMillis()
                 } else if (composingBuffer.isNotEmpty()) {
-                    val raw = composingBuffer.toString()
-                    val config = resolveSuggestionConfig(activeLayout)
-                    val shortcutMatch = personalDictionaryRepo.getShortcutMatches(raw, config.dictLang).firstOrNull()?.word
-                    val committed = shortcutMatch ?: BengaliBstiEngine.cleanPending(raw)
-                    val cleanCommitted = committed.trim()
-                    if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && cleanCommitted.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
-                        val prevWord = getPrecedingWord(excludeComposing = true).takeIf { it.isNotBlank() }
-                        userDictionaryRepo.recordWord(cleanCommitted, prevWord)
+                    if (composingCursorOffset < composingBuffer.length) {
+                        // Mid-word space splits the word at the cursor without replacing the whole word.
+                        ic.beginBatchEdit()
+                        try {
+                            finishComposing()
+                            ic.commitText(" ", 1)
+                        } finally {
+                            ic.endBatchEdit()
+                        }
+                        lastSpaceTapTime = SystemClock.uptimeMillis()
+                    } else {
+                        val raw = composingBuffer.toString()
+                        val config = resolveSuggestionConfig(activeLayout)
+                        val shortcutMatch = personalDictionaryRepo.getShortcutMatches(raw, config.dictLang).firstOrNull()?.word
+                        val committed = shortcutMatch ?: BengaliBstiEngine.cleanPending(raw)
+                        val cleanCommitted = committed.trim()
+                        if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && cleanCommitted.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
+                            val prevWord = getPrecedingWord(excludeComposing = true).takeIf { it.isNotBlank() }
+                            userDictionaryRepo.recordWord(cleanCommitted, prevWord)
+                        }
+                        ic.commitText(committed + " ", 1)
+                        clearComposingState()
+                        lastSpaceTapTime = SystemClock.uptimeMillis()
                     }
-                    ic.commitText(committed + " ", 1)
-                    composingBuffer.clear()
-                    lastSpaceTapTime = SystemClock.uptimeMillis()
                 } else {
                     val now = SystemClock.uptimeMillis()
 
@@ -1697,7 +2301,8 @@ class KiebordService : InputMethodService() {
 
         val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
         val isPass = InputModeResolver.isPasswordField(editorInfo)
-        val isDirect = isPass || InputModeResolver.isDirectCommit(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)
+        val isDirect = isPass || PredefinedLayouts.isNumberLayout(activeLayout.id) ||
+                (InputModeResolver.isDirectCommit(editorInfo) && !isTransliterationLayout())
         if (isDirect) {
             finishComposing()
             try {
@@ -1717,13 +2322,22 @@ class KiebordService : InputMethodService() {
 
         if (isTransliterationLayout() && (isTransliterableChar(charToInsert) || isBengaliOrModifier(charToInsert) || isExtraCompositionChar(charToInsert))) {
             val translitMgr = getTransliterationManager()
-            if (!translitMgr.isComposing && shouldRemoveSpaceBeforePunctuation(charToInsert)) {
-                val textBefore = ic.getTextBeforeCursor(1, 0)
-                if (textBefore != null && textBefore.endsWith(" ")) {
-                    ic.deleteSurroundingText(1, 0)
+            ic.beginBatchEdit()
+            try {
+                if (!translitMgr.isComposing && composingBuffer.isNotEmpty()) {
+                    ic.finishComposingText()
+                    clearComposingState()
                 }
+                if (!translitMgr.isComposing && shouldRemoveSpaceBeforePunctuation(charToInsert)) {
+                    val textBefore = ic.getTextBeforeCursor(1, 0)
+                    if (textBefore != null && textBefore.endsWith(" ")) {
+                        ic.deleteSurroundingText(1, 0)
+                    }
+                }
+                translitMgr.handleCharacter(charToInsert)
+            } finally {
+                ic.endBatchEdit()
             }
-            translitMgr.handleCharacter(charToInsert)
         } else {
             finishComposing()
             commitCharacterWithPunctuationHandling(ic, charToInsert)
@@ -1784,12 +2398,26 @@ class KiebordService : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (isSwipeDeleting) {
             isSwipeDeleting = false
+            val translitMgr = getTransliterationManager()
+            if (translitMgr.isComposing) {
+                translitMgr.reset()
+            }
+            if (composingBuffer.isNotEmpty()) {
+                clearComposingState()
+            }
             val selectedText = ic.getSelectedText(0)?.toString()
             if (!selectedText.isNullOrEmpty()) {
-                ic.commitText("", 1)
+                suppressRecomposeUntilMs = SystemClock.uptimeMillis() + 250L
+                ic.beginBatchEdit()
+                try {
+                    ic.finishComposingText()
+                    ic.commitText("", 1)
+                } finally {
+                    ic.endBatchEdit()
+                }
                 lastDeletedBatchState = selectedText
             }
-            updateSuggestions()
+            activeSuggestions = emptyList()
         }
     }
 
@@ -1828,7 +2456,7 @@ class KiebordService : InputMethodService() {
         if (isTransliterationLayout()) {
             getTransliterationManager().reset()
         }
-        composingBuffer.clear()
+        clearComposingState()
         lastGestureCommittedWord = ""
         updateSuggestions()
     }
@@ -1836,50 +2464,89 @@ class KiebordService : InputMethodService() {
     private fun handleLongPressDelete() {
         val ic = currentInputConnection ?: return
 
-        // 1. If text is highlighted / selected, delete the whole selection first
-        val selectedText = ic.getSelectedText(0)
-        if (!selectedText.isNullOrEmpty()) {
-            ic.commitText("", 1)
-            updateSuggestions()
-            return
-        }
+        val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
+        ic.beginBatchEdit()
+        try {
+            if (!isDeleteLongPressActive) {
+                isDeleteLongPressActive = true
+                cursorMoveRecomposeJob?.cancel()
+                cursorMoveRecomposeJob = null
+                deleteRecomposeJob?.cancel()
+                deleteRecomposeJob = null
+                suppressRecomposeUntilMs = 0L
+            }
 
-        // 2. Gesture-committed word
-        if (lastGestureCommittedWord.isNotEmpty()) {
-            ic.deleteSurroundingText(lastGestureCommittedWord.length, 0)
-            lastGestureCommittedWord = ""
-            updateSuggestions()
-            return
-        }
-
-        // 3. Active transliteration composing
-        if (isTransliterationLayout()) {
+            // Always ensure no composing buffer or editor underline remains while hold-deleting
             val translitMgr = getTransliterationManager()
             if (translitMgr.isComposing) {
-                translitMgr.handleDelete()
-                updateSuggestions()
+                translitMgr.reset()
+            }
+            if (composingBuffer.isNotEmpty()) {
+                if (composingBuffer.contains("\u200B")) {
+                    ic.setComposingText(BengaliBstiEngine.cleanPending(composingBuffer.toString()), 1)
+                }
+                clearComposingState()
+            }
+            ic.finishComposingText()
+            if (activeSuggestions.isNotEmpty()) {
+                activeSuggestions = emptyList()
+            }
+
+            // 1. If text is highlighted / selected, delete the whole selection first
+            val selectedText = ic.getSelectedText(0)
+            if (!selectedText.isNullOrEmpty()) {
+                ic.commitText("", 1)
                 return
             }
-        }
 
-        // 4. Standard composing buffer
-        if (composingBuffer.isNotEmpty()) {
-            composingBuffer.deleteCharAt(composingBuffer.length - 1)
-            if (composingBuffer.isEmpty()) {
-                ic.setComposingText("", 1)
-                ic.finishComposingText()
-            } else {
-                ic.setComposingText(composingBuffer.toString(), 1)
+            // 2. Gesture-committed word
+            if (lastGestureCommittedWord.isNotEmpty()) {
+                ic.deleteSurroundingText(lastGestureCommittedWord.length, 0)
+                lastGestureCommittedWord = ""
+                isGestureAlternativeActive = false
+                return
             }
-            updateSuggestions()
-            return
-        }
 
-        // 5. Normal continuous deletion
-        val textBefore = ic.getTextBeforeCursor(16, 0)
-        val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
-        ic.deleteSurroundingText(deleteLen, 0)
-        updateSuggestions()
+            // 3. Direct, composing-free continuous deletion (no setComposingRegion / setComposingText / suggestions)
+            if (editorInfo?.inputType == InputType.TYPE_NULL) {
+                sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
+            } else {
+                val textBefore = ic.getTextBeforeCursor(16, 0)
+                val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
+                val deleted = ic.deleteSurroundingText(deleteLen, 0)
+                if (deleted && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                    lastKnownSelStart = (lastKnownSelStart - deleteLen).coerceAtLeast(0)
+                    lastKnownSelEnd = lastKnownSelStart
+                }
+                if (!deleted && InputModeResolver.isDirectCommit(editorInfo)) {
+                    sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
+                }
+            }
+        } finally {
+            ic.endBatchEdit()
+        }
+    }
+
+    private fun handleDeleteLongPressEnd() {
+        if (!isDeleteLongPressActive) return
+        isDeleteLongPressActive = false
+        suppressRecomposeUntilMs = SystemClock.uptimeMillis() + 250L
+        deleteRecomposeJob?.cancel()
+        deleteRecomposeJob = serviceScope.launch {
+            kotlinx.coroutines.delay(250L)
+            if (isDeleteLongPressActive) return@launch
+            suppressRecomposeUntilMs = 0L
+            val ic = currentInputConnection ?: return@launch
+            ic.finishComposingText()
+            if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
+                val before = ic.getTextBeforeCursor(10, 0)?.toString() ?: ""
+                updateBornoEasyStateFromText(before)
+            }
+            if (shiftState != ShiftState.CAPS_LOCK) {
+                updateAutoCapitalizationState()
+            }
+            activeSuggestions = emptyList()
+        }
     }
 
     private fun isTransliterableChar(text: String): Boolean {
@@ -2070,86 +2737,229 @@ class KiebordService : InputMethodService() {
                c == '-' || c == '+' || c == '=' || c == '|' || c == '~'
     }
 
+    private fun handleSpacebarTrackpadStart() {
+        if (!isSpacebarTrackpadActive) {
+            isSpacebarTrackpadActive = true
+            cursorMoveRecomposeJob?.cancel()
+            cursorMoveRecomposeJob = null
+            suppressRecomposeUntilMs = 0L
+            finishComposing()
+        }
+    }
+
+    private fun handleSpacebarTrackpadMove(steps: Int): Boolean {
+        if (steps == 0) return false
+        val ic = currentInputConnection ?: return false
+        handleSpacebarTrackpadStart()
+
+        val absSteps = kotlin.math.abs(steps)
+        if (lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+            selectionAnchor = null
+            selectionCursor = null
+            if (steps < 0) {
+                if (lastKnownSelStart <= 0) return false
+                val before = ic.getTextBeforeCursor(absSteps * 2, 0)?.toString() ?: ""
+                if (before.isEmpty()) return false
+                var idx = before.length
+                var remaining = absSteps
+                while (remaining > 0 && idx > 0) {
+                    val cp = Character.codePointBefore(before, idx)
+                    idx -= Character.charCount(cp)
+                    remaining--
+                }
+                val charDelta = before.length - idx
+                if (charDelta <= 0) return false
+                val newPos = (lastKnownSelStart - charDelta).coerceAtLeast(0)
+                lastKnownSelStart = newPos
+                lastKnownSelEnd = newPos
+                ic.setSelection(newPos, newPos)
+                return true
+            } else {
+                val after = ic.getTextAfterCursor(absSteps * 2, 0)?.toString() ?: ""
+                if (after.isEmpty()) return false
+                var idx = 0
+                var remaining = absSteps
+                while (remaining > 0 && idx < after.length) {
+                    val cp = Character.codePointAt(after, idx)
+                    idx += Character.charCount(cp)
+                    remaining--
+                }
+                if (idx <= 0) return false
+                val newPos = lastKnownSelEnd + idx
+                lastKnownSelStart = newPos
+                lastKnownSelEnd = newPos
+                ic.setSelection(newPos, newPos)
+                return true
+            }
+        }
+
+        val action = if (steps > 0) TextAction.MOVE_RIGHT else TextAction.MOVE_LEFT
+        var movedAny = false
+        repeat(absSteps) {
+            if (handleTextAction(action, isSelecting = false)) movedAny = true
+        }
+        return movedAny
+    }
+
+    private fun handleSpacebarTrackpadEnd() {
+        if (!isSpacebarTrackpadActive) return
+        isSpacebarTrackpadActive = false
+        suppressRecomposeUntilMs = 0L
+        cursorMoveRecomposeJob?.cancel()
+        cursorMoveRecomposeJob = null
+        val ic = currentInputConnection ?: return
+        val info = currentEditorInfoState ?: currentInputEditorInfo
+        val isPassOrPin = InputModeResolver.isPasswordField(info) ||
+                InputModeResolver.isDirectCommit(info) ||
+                PredefinedLayouts.isNumberLayout(activeLayout.id)
+        if (!isPassOrPin && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+            val recomposed = recomposeWordAtCursor(ic, lastKnownSelStart, lastKnownSelEnd)
+            if (shiftState != ShiftState.CAPS_LOCK) {
+                updateAutoCapitalizationState()
+            }
+            updateSuggestions(knownNotInWord = !recomposed)
+        }
+    }
+
     private fun handleTextAction(action: TextAction, isSelecting: Boolean): Boolean {
         val ic = currentInputConnection ?: return false
-        finishComposing()
+        val isCursorMoveOnly = !isSelecting && when (action) {
+            TextAction.MOVE_LEFT,
+            TextAction.MOVE_RIGHT,
+            TextAction.MOVE_UP,
+            TextAction.MOVE_DOWN,
+            TextAction.WORD_LEFT,
+            TextAction.WORD_RIGHT,
+            TextAction.LINE_START,
+            TextAction.LINE_END -> true
+            else -> false
+        }
+        if (isCursorMoveOnly) {
+            if (!isSpacebarTrackpadActive) {
+                // Discrete cursor move (arrow / volume keys): suppress composing briefly.
+                cursorMoveRecomposeJob?.cancel()
+                cursorMoveRecomposeJob = null
+                suppressRecomposeUntilMs = SystemClock.uptimeMillis() + 300L
+                finishComposing()
+            }
+        } else {
+            finishComposing()
+        }
 
         val moved: Boolean = when (action) {
             TextAction.MOVE_LEFT -> {
-                val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                if (extracted != null && extracted.text != null) {
-                    val textLen = extracted.text.length
-                    val start = extracted.selectionStart.coerceIn(0, textLen)
-                    val end = extracted.selectionEnd.coerceIn(0, textLen)
-                    if (isSelecting) {
-                        val anchor = selectionAnchor ?: start
-                        val cur = selectionCursor ?: if (start == end) start else if (anchor == start) end else start
-                        if (cur <= 0) {
-                            false
-                        } else {
-                            val newCur = (cur - 1).coerceIn(0, textLen)
-                            selectionAnchor = anchor
-                            selectionCursor = newCur
-                            ic.setSelection(minOf(anchor, newCur), maxOf(anchor, newCur))
-                            true
-                        }
-                    } else {
-                        selectionAnchor = null
-                        selectionCursor = null
-                        if (start <= 0 && end <= 0) {
-                            false
-                        } else {
-                            val newPos = if (start != end) start else (start - 1).coerceIn(0, textLen)
-                            ic.setSelection(newPos, newPos)
-                            true
-                        }
-                    }
-                } else {
-                    val before = ic.getTextBeforeCursor(1, 0)
-                    if (before.isNullOrEmpty()) {
+                if (!isSelecting && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                    selectionAnchor = null
+                    selectionCursor = null
+                    if (lastKnownSelStart <= 0) {
                         false
                     } else {
-                        sendNavKeyEvent(ic, KeyEvent.KEYCODE_DPAD_LEFT, isSelecting)
+                        val before = ic.getTextBeforeCursor(2, 0)
+                        val step = if (before != null && before.length >= 2 &&
+                            Character.isSurrogatePair(before[before.length - 2], before[before.length - 1])
+                        ) 2 else 1
+                        val newPos = (lastKnownSelStart - step).coerceAtLeast(0)
+                        lastKnownSelStart = newPos
+                        lastKnownSelEnd = newPos
+                        ic.setSelection(newPos, newPos)
                         true
+                    }
+                } else {
+                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+                    if (extracted != null && extracted.text != null) {
+                        val textLen = extracted.text.length
+                        val start = extracted.selectionStart.coerceIn(0, textLen)
+                        val end = extracted.selectionEnd.coerceIn(0, textLen)
+                        if (isSelecting) {
+                            val anchor = selectionAnchor ?: start
+                            val cur = selectionCursor ?: if (start == end) start else if (anchor == start) end else start
+                            if (cur <= 0) {
+                                false
+                            } else {
+                                val newCur = (cur - 1).coerceIn(0, textLen)
+                                selectionAnchor = anchor
+                                selectionCursor = newCur
+                                ic.setSelection(minOf(anchor, newCur), maxOf(anchor, newCur))
+                                true
+                            }
+                        } else {
+                            selectionAnchor = null
+                            selectionCursor = null
+                            if (start <= 0 && end <= 0) {
+                                false
+                            } else {
+                                val newPos = if (start != end) start else (start - 1).coerceIn(0, textLen)
+                                lastKnownSelStart = newPos
+                                lastKnownSelEnd = newPos
+                                ic.setSelection(newPos, newPos)
+                                true
+                            }
+                        }
+                    } else {
+                        val before = ic.getTextBeforeCursor(1, 0)
+                        if (before.isNullOrEmpty()) {
+                            false
+                        } else {
+                            sendNavKeyEvent(ic, KeyEvent.KEYCODE_DPAD_LEFT, isSelecting)
+                            true
+                        }
                     }
                 }
             }
             TextAction.MOVE_RIGHT -> {
-                val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                if (extracted != null && extracted.text != null) {
-                    val textLen = extracted.text.length
-                    val start = extracted.selectionStart.coerceIn(0, textLen)
-                    val end = extracted.selectionEnd.coerceIn(0, textLen)
-                    if (isSelecting) {
-                        val anchor = selectionAnchor ?: start
-                        val cur = selectionCursor ?: if (start == end) end else if (anchor == end) start else end
-                        if (cur >= textLen) {
-                            false
-                        } else {
-                            val newCur = (cur + 1).coerceIn(0, textLen)
-                            selectionAnchor = anchor
-                            selectionCursor = newCur
-                            ic.setSelection(minOf(anchor, newCur), maxOf(anchor, newCur))
-                            true
-                        }
-                    } else {
-                        selectionAnchor = null
-                        selectionCursor = null
-                        if (start >= textLen && end >= textLen) {
-                            false
-                        } else {
-                            val newPos = if (start != end) end else (end + 1).coerceIn(0, textLen)
-                            ic.setSelection(newPos, newPos)
-                            true
-                        }
-                    }
-                } else {
-                    val after = ic.getTextAfterCursor(1, 0)
+                if (!isSelecting && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                    selectionAnchor = null
+                    selectionCursor = null
+                    val after = ic.getTextAfterCursor(2, 0)
                     if (after.isNullOrEmpty()) {
                         false
                     } else {
-                        sendNavKeyEvent(ic, KeyEvent.KEYCODE_DPAD_RIGHT, isSelecting)
+                        val step = if (after.length >= 2 && Character.isSurrogatePair(after[0], after[1])) 2 else 1
+                        val newPos = lastKnownSelEnd + step
+                        lastKnownSelStart = newPos
+                        lastKnownSelEnd = newPos
+                        ic.setSelection(newPos, newPos)
                         true
+                    }
+                } else {
+                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+                    if (extracted != null && extracted.text != null) {
+                        val textLen = extracted.text.length
+                        val start = extracted.selectionStart.coerceIn(0, textLen)
+                        val end = extracted.selectionEnd.coerceIn(0, textLen)
+                        if (isSelecting) {
+                            val anchor = selectionAnchor ?: start
+                            val cur = selectionCursor ?: if (start == end) end else if (anchor == end) start else end
+                            if (cur >= textLen) {
+                                false
+                            } else {
+                                val newCur = (cur + 1).coerceIn(0, textLen)
+                                selectionAnchor = anchor
+                                selectionCursor = newCur
+                                ic.setSelection(minOf(anchor, newCur), maxOf(anchor, newCur))
+                                true
+                            }
+                        } else {
+                            selectionAnchor = null
+                            selectionCursor = null
+                            if (start >= textLen && end >= textLen) {
+                                false
+                            } else {
+                                val newPos = if (start != end) end else (end + 1).coerceIn(0, textLen)
+                                lastKnownSelStart = newPos
+                                lastKnownSelEnd = newPos
+                                ic.setSelection(newPos, newPos)
+                                true
+                            }
+                        }
+                    } else {
+                        val after = ic.getTextAfterCursor(1, 0)
+                        if (after.isNullOrEmpty()) {
+                            false
+                        } else {
+                            sendNavKeyEvent(ic, KeyEvent.KEYCODE_DPAD_RIGHT, isSelecting)
+                            true
+                        }
                     }
                 }
             }
@@ -2567,7 +3377,28 @@ class KiebordService : InputMethodService() {
                 true
             }
         }
-        updateSuggestions()
+        if (isCursorMoveOnly) {
+            if (moved && !isSpacebarTrackpadActive) {
+                cursorMoveRecomposeJob = serviceScope.launch {
+                    delay(300L)
+                    suppressRecomposeUntilMs = 0L
+                    val currentIc = currentInputConnection ?: return@launch
+                    val info = currentEditorInfoState ?: currentInputEditorInfo
+                    val isPassOrPin = InputModeResolver.isPasswordField(info) ||
+                            InputModeResolver.isDirectCommit(info) ||
+                            PredefinedLayouts.isNumberLayout(activeLayout.id)
+                    if (!isPassOrPin && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                        val recomposed = recomposeWordAtCursor(currentIc, lastKnownSelStart, lastKnownSelEnd)
+                        if (shiftState != ShiftState.CAPS_LOCK) {
+                            updateAutoCapitalizationState()
+                        }
+                        updateSuggestions(knownNotInWord = !recomposed)
+                    }
+                }
+            }
+        } else {
+            updateSuggestions()
+        }
         return moved
     }
 
@@ -2642,6 +3473,7 @@ class KiebordService : InputMethodService() {
 
     private fun handleCandidateSelect(candidate: SuggestionCandidate) {
         performKeyFeedback()
+        lastDeletedBatchState = null
         if (PredefinedLayouts.isBornoEasy(activeLayout.id)) {
             isBornoEasyKarMode = false
             bornoEasyTypedCluster = ""
@@ -2653,8 +3485,23 @@ class KiebordService : InputMethodService() {
             else if (activeLayout.id.startsWith("en")) "en"
             else activeLayout.id.substringBefore('_')
         }
-        val shouldAutoSpace = preferencesState.isAutoSpaceAfterSuggestionEnabled(activeLang)
-        val textToCommit = if (shouldAutoSpace) "$candidateText " else candidateText
+        val prefAutoSpaceEnabled = preferencesState.isAutoSpaceAfterSuggestionEnabled(activeLang)
+        val remainingInComposing = if (composingBuffer.isNotEmpty()) {
+            (composingBuffer.length - composingCursorOffset.coerceIn(0, composingBuffer.length)).coerceAtLeast(0)
+        } else 0
+        val rawAfterCursor = ic.getTextAfterCursor(remainingInComposing + 1, 0)
+        val textAfterWord = if (composingBuffer.isNotEmpty()) {
+            ComposingWordUtils.textAfterComposingWord(rawAfterCursor, composingBuffer.length, composingCursorOffset)
+        } else {
+            rawAfterCursor
+        }
+        val shouldInsertSpace = AutoSpaceUtils.shouldAutoSpaceAfterSuggestion(
+            isPreferenceEnabled = prefAutoSpaceEnabled,
+            layoutNoAutoSpace = activeLayout.noAutoSpace || primaryAlphaLayout.noAutoSpace,
+            candidateText = candidateText,
+            textAfterCursor = textAfterWord
+        )
+        val textToCommit = if (shouldInsertSpace) "$candidateText " else candidateText
 
         if (EmojiSearchCatalog.isEmoji(candidateText)) {
             val translitMgr = getTransliterationManager()
@@ -2662,13 +3509,13 @@ class KiebordService : InputMethodService() {
                 translitMgr.commitCustom(textToCommit)
             } else {
                 ic.commitText(textToCommit, 1)
-                composingBuffer.clear()
+                clearComposingState()
             }
             serviceScope.launch { preferencesRepo.recordRecentEmoji(candidateText) }
             if (shiftState == ShiftState.ONE_SHOT) {
                 shiftState = ShiftState.UNSHIFTED
             }
-            if (shouldAutoSpace) {
+            if (shouldInsertSpace) {
                 lastSpaceTapTime = SystemClock.uptimeMillis()
             }
             updateSuggestions()
@@ -2686,7 +3533,7 @@ class KiebordService : InputMethodService() {
             lastGestureCommittedWord = ""
             isGestureAlternativeActive = false
             ic.commitText(textToCommit, 1)
-            if (shouldAutoSpace) lastSpaceTapTime = SystemClock.uptimeMillis()
+            if (shouldInsertSpace) lastSpaceTapTime = SystemClock.uptimeMillis()
             updateSuggestions()
             return
         }
@@ -2707,33 +3554,35 @@ class KiebordService : InputMethodService() {
             }
         }
         if (translitMgr.isComposing) {
-            if (shouldAutoSpace) {
+            if (prefAutoSpaceEnabled) {
                 translitMgr.commitCustom(textToCommit)
             } else {
                 translitMgr.setCustomComposing(candidateText)
             }
         } else if (composingBuffer.isNotEmpty()) {
-            if (shouldAutoSpace) {
+            if (prefAutoSpaceEnabled) {
                 ic.commitText(textToCommit, 1)
-                composingBuffer.clear()
+                clearComposingState()
             } else {
                 composingBuffer.clear()
                 composingBuffer.append(candidateText)
+                composingCursorOffset = composingBuffer.length
                 ic.setComposingText(composingBuffer.toString(), 1)
             }
         } else {
-            if (shouldAutoSpace) {
+            if (prefAutoSpaceEnabled) {
                 ic.commitText(textToCommit, 1)
             } else {
                 composingBuffer.clear()
                 composingBuffer.append(candidateText)
+                composingCursorOffset = composingBuffer.length
                 ic.setComposingText(composingBuffer.toString(), 1)
             }
         }
         if (shiftState == ShiftState.ONE_SHOT) {
             shiftState = ShiftState.UNSHIFTED
         }
-        if (shouldAutoSpace) {
+        if (shouldInsertSpace) {
             lastSpaceTapTime = SystemClock.uptimeMillis()
         }
         updateSuggestions()
@@ -2882,9 +3731,19 @@ class KiebordService : InputMethodService() {
                 if (candidates.isNotEmpty()) {
                     val primary = candidates.first()
                     val primaryText = primary.text.trim()
-                    val shouldAutoSpace = preferencesState.autoSpaceAfterSuggestion
-                    val textToCommit = if (shouldAutoSpace) "$primaryText " else primaryText
+                    val activeLang = activeLayout.language.ifEmpty {
+                        if (activeLayout.id.startsWith("bn")) "bn"
+                        else if (activeLayout.id.startsWith("en")) "en"
+                        else activeLayout.id.substringBefore('_')
+                    }
                     val ic = currentInputConnection
+                    val shouldInsertSpace = AutoSpaceUtils.shouldAutoSpaceAfterSuggestion(
+                        isPreferenceEnabled = preferencesState.isAutoSpaceAfterSuggestionEnabled(activeLang),
+                        layoutNoAutoSpace = activeLayout.noAutoSpace || primaryAlphaLayout.noAutoSpace,
+                        candidateText = primaryText,
+                        textAfterCursor = ic?.getTextAfterCursor(1, 0)
+                    )
+                    val textToCommit = if (shouldInsertSpace) "$primaryText " else primaryText
                     if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && primaryText.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
                         val prevWord = getPrecedingWord()
                         userDictionaryRepo.recordWord(primaryText, prevWord, isGesture = false)
@@ -2893,7 +3752,7 @@ class KiebordService : InputMethodService() {
                     lastGestureCommittedWord = textToCommit
                     isGestureAlternativeActive = true
                     ic?.commitText(textToCommit, 1)
-                    if (shouldAutoSpace) {
+                    if (shouldInsertSpace) {
                         lastSpaceTapTime = SystemClock.uptimeMillis()
                     }
 
@@ -2942,22 +3801,42 @@ class KiebordService : InputMethodService() {
         return false
     }
 
-    private fun updateSuggestions() {
+    private fun refreshNextWordSuggestionCasing() {
+        if (rawNextWordPredictions.isEmpty() || !activeLayout.hasShiftKey()) return
+        val formattedMerged = rawNextWordPredictions.map {
+            com.codepotro.borno.feature.ime.action.SuggestionCasingUtils.formatNextWordCandidate(
+                word = it,
+                shiftState = shiftState,
+                forceLowercaseWhenUnshifted = nextWordManualShiftActive
+            )
+        }.distinct()
+        activeSuggestions = filterAndMarkCandidates(formattedMerged.mapIndexed { idx, word ->
+            SuggestionCandidate(text = word, isPrimary = idx == 0)
+        })
+    }
+
+    private fun updateSuggestions(knownNotInWord: Boolean = false) {
         val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
         if (!preferencesState.suggestionsEnabled || activeLayout.noSuggestions || primaryAlphaLayout.noSuggestions ||
             !NativeEngine.isAvailable() || isSymbolsMode || PredefinedLayouts.isNumberLayout(activeLayout.id) ||
             InputModeResolver.isPasswordField(editorInfo) ||
             InputModeResolver.isDirectCommit(editorInfo) ||
             InputModeResolver.shouldSuppressSuggestions(editorInfo)) {
+            rawNextWordPredictions = emptyList()
+            nextWordManualShiftActive = false
             activeSuggestions = emptyList()
             return
         }
 
         if (isGestureAlternativeActive && lastGestureCommittedWord.isNotEmpty()) {
+            rawNextWordPredictions = emptyList()
+            nextWordManualShiftActive = false
             return
         }
 
         if (isTransliterationLayout()) {
+            rawNextWordPredictions = emptyList()
+            nextWordManualShiftActive = false
             val translitMgr = getTransliterationManager()
             if (translitMgr.isComposing) {
                 val raw = translitMgr.currentRawInput
@@ -3093,8 +3972,20 @@ class KiebordService : InputMethodService() {
 
                 insertEmojiSuggestions(list, raw)
                 activeSuggestions = filterAndMarkCandidates(list.take(12))
-            } else {
-                if (!preferencesState.nextWordPrediction || hasDoubleOrGreaterSpacing()) {
+                return
+            } else if (composingBuffer.isEmpty()) {
+                val notInWord = if (knownNotInWord) {
+                    true
+                } else {
+                    val ic = currentInputConnection
+                    val textBefore = ic?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                    val textAfter = ic?.getTextAfterCursor(2, 0)?.toString() ?: ""
+                    ComposingWordUtils.shouldPredictNextWord(textBefore, textAfter, ::isRecomposableWordChar)
+                }
+                if (!preferencesState.nextWordPrediction ||
+                    hasDoubleOrGreaterSpacing() ||
+                    !notInWord
+                ) {
                     activeSuggestions = emptyList()
                     return
                 }
@@ -3110,13 +4001,17 @@ class KiebordService : InputMethodService() {
                 activeSuggestions = filterAndMarkCandidates(merged.mapIndexed { idx, word ->
                     SuggestionCandidate(text = word, isPrimary = idx == 0)
                 })
+                return
             }
-            return
+            // When !translitMgr.isComposing && composingBuffer.isNotEmpty(), fall through
+            // to whole-word dictionary suggestions for the re-composed word under the cursor.
         }
 
         val config = resolveSuggestionConfig(activeLayout)
         val prefix = config.cleanPrefix(composingBuffer.toString())
         if (prefix.isNotEmpty()) {
+            rawNextWordPredictions = emptyList()
+            nextWordManualShiftActive = false
             val queryPrefix = if (containsLatinText(prefix)) prefix.lowercase() else prefix
             val personalShortcuts = personalDictionaryRepo.getShortcutMatches(prefix, config.dictLang)
             val shortcutWords = personalShortcuts.map { it.word }.distinct()
@@ -3167,7 +4062,20 @@ class KiebordService : InputMethodService() {
 
             activeSuggestions = filterAndMarkCandidates(candidateList)
         } else {
-            if (!preferencesState.nextWordPrediction || hasDoubleOrGreaterSpacing()) {
+            val notInWord = if (knownNotInWord) {
+                true
+            } else {
+                val ic = currentInputConnection
+                val textBefore = ic?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                val textAfter = ic?.getTextAfterCursor(2, 0)?.toString() ?: ""
+                ComposingWordUtils.shouldPredictNextWord(textBefore, textAfter, ::isRecomposableWordChar)
+            }
+            if (!preferencesState.nextWordPrediction ||
+                hasDoubleOrGreaterSpacing() ||
+                !notInWord
+            ) {
+                rawNextWordPredictions = emptyList()
+                nextWordManualShiftActive = false
                 activeSuggestions = emptyList()
                 return
             }
@@ -3179,8 +4087,16 @@ class KiebordService : InputMethodService() {
                 NativeEngine.queryNextWords(prev, config.dictLang, 10).filter(config.isValidCandidate)
             } else emptyList()
             val merged = (learnedNext + predictions).distinct().take(12)
-            val formattedMerged = if (shiftState == ShiftState.ONE_SHOT || shiftState == ShiftState.CAPS_LOCK) {
-                merged.map { formatSuggestionCandidateCase(it, "") }.distinct()
+            rawNextWordPredictions = merged
+            nextWordManualShiftActive = false
+            val formattedMerged = if (activeLayout.hasShiftKey()) {
+                merged.map {
+                    com.codepotro.borno.feature.ime.action.SuggestionCasingUtils.formatNextWordCandidate(
+                        word = it,
+                        shiftState = shiftState,
+                        forceLowercaseWhenUnshifted = false
+                    )
+                }.distinct()
             } else {
                 merged
             }

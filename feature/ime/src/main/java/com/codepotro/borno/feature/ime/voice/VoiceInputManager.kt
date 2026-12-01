@@ -1,4 +1,4 @@
-﻿package com.codepotro.borno.feature.ime.voice
+package com.codepotro.borno.feature.ime.voice
 
 import android.Manifest
 import android.content.ComponentName
@@ -45,6 +45,10 @@ class VoiceInputManager(private val context: Context) {
     private var isListeningActive = false
     private var currentLanguage = "en"
     private var currentIntent: Intent? = null
+    private var activeSessionId: Long = 0L
+    private var lastEmittedPartial: String = ""
+    private var pendingRestartRunnable: Runnable? = null
+    private var pendingErrorResetRunnable: Runnable? = null
 
     init {
         activeManagerInstance = this
@@ -106,8 +110,17 @@ class VoiceInputManager(private val context: Context) {
         }
     }
 
+    private fun cancelPendingCallbacks() {
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRestartRunnable = null
+        pendingErrorResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingErrorResetRunnable = null
+    }
+
     fun start(layoutLanguage: String) {
         currentLanguage = layoutLanguage
+        cancelPendingCallbacks()
+        lastEmittedPartial = ""
 
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
@@ -126,11 +139,14 @@ class VoiceInputManager(private val context: Context) {
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _state.value = VoiceInputState.Error("Speech recognition not available")
-            mainHandler.postDelayed({
+            val resetRunnable = Runnable {
+                pendingErrorResetRunnable = null
                 if (_state.value is VoiceInputState.Error) {
                     _state.value = VoiceInputState.Idle
                 }
-            }, 2500)
+            }
+            pendingErrorResetRunnable = resetRunnable
+            mainHandler.postDelayed(resetRunnable, 2500)
             return
         }
 
@@ -153,10 +169,13 @@ class VoiceInputManager(private val context: Context) {
     }
 
     private fun initAndStart(intent: Intent) {
+        cancelPendingCallbacks()
+        lastEmittedPartial = ""
+        val sessionId = ++activeSessionId
         try {
             speechRecognizer?.destroy()
             speechRecognizer = createSpeechRecognizer().apply {
-                setRecognitionListener(createListener())
+                setRecognitionListener(createListener(sessionId))
                 startListening(intent)
             }
         } catch (e: Exception) {
@@ -165,16 +184,22 @@ class VoiceInputManager(private val context: Context) {
         }
     }
 
-    private fun restartListening(recreate: Boolean = false) {
+    private fun restartListening(recreate: Boolean = false, delayMs: Long = 0L) {
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRestartRunnable = null
         if (!isListeningActive) return
         val intent = currentIntent ?: return
-        mainHandler.post {
-            if (!isListeningActive) return@post
+        val restartRunnable = Runnable {
+            pendingRestartRunnable = null
+            if (!isListeningActive) return@Runnable
+            lastEmittedPartial = ""
             try {
                 if (recreate || speechRecognizer == null) {
                     initAndStart(intent)
                 } else {
+                    val sessionId = ++activeSessionId
                     speechRecognizer?.cancel()
+                    speechRecognizer?.setRecognitionListener(createListener(sessionId))
                     speechRecognizer?.startListening(intent)
                 }
                 _state.value = VoiceInputState.Listening("Speak now")
@@ -182,42 +207,49 @@ class VoiceInputManager(private val context: Context) {
                 initAndStart(intent)
             }
         }
+        pendingRestartRunnable = restartRunnable
+        if (delayMs > 0L) {
+            mainHandler.postDelayed(restartRunnable, delayMs)
+        } else {
+            mainHandler.post(restartRunnable)
+        }
     }
 
-    private fun createListener(): RecognitionListener {
+    private fun createListener(sessionId: Long): RecognitionListener {
         return object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                if (isListeningActive) {
-                    _state.value = VoiceInputState.Listening("Speak now")
-                }
+                if (sessionId != activeSessionId || !isListeningActive) return
+                _state.value = VoiceInputState.Listening("Speak now")
             }
 
             override fun onBeginningOfSpeech() {
-                if (isListeningActive) {
-                    _state.value = VoiceInputState.Listening("Listening...")
-                }
+                if (sessionId != activeSessionId || !isListeningActive) return
+                _state.value = VoiceInputState.Listening("Listening...")
             }
 
             override fun onRmsChanged(rmsdB: Float) {
-                if (isListeningActive && _state.value is VoiceInputState.Listening) {
-                    val currentText = (_state.value as VoiceInputState.Listening).statusText
-                    _state.value = VoiceInputState.Listening(currentText, rmsdB)
+                if (sessionId != activeSessionId || !isListeningActive) return
+                val current = _state.value
+                if (current is VoiceInputState.Listening) {
+                    _state.value = VoiceInputState.Listening(current.statusText, rmsdB)
                 }
             }
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
-                if (isListeningActive) {
-                    _state.value = VoiceInputState.Listening("Transcribing...")
-                }
+                if (sessionId != activeSessionId || !isListeningActive) return
+                _state.value = VoiceInputState.Listening("Transcribing...")
             }
 
             override fun onError(error: Int) {
+                if (sessionId != activeSessionId) return
+                activeSessionId++
+                lastEmittedPartial = ""
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        // User pause / silence in continuous listening: finalize any composing partial and restart smoothly
+                        // User pause / silence in continuous listening: finalize utterance tracking and restart smoothly
                         onSpeechDismissed?.invoke()
                         if (isListeningActive) {
                             restartListening()
@@ -225,10 +257,9 @@ class VoiceInputManager(private val context: Context) {
                     }
                     SpeechRecognizer.ERROR_CLIENT,
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        onSpeechDismissed?.invoke()
                         if (isListeningActive) {
-                            mainHandler.postDelayed({
-                                if (isListeningActive) restartListening(recreate = true)
-                            }, 150)
+                            restartListening(recreate = true, delayMs = 150L)
                         }
                     }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
@@ -237,26 +268,27 @@ class VoiceInputManager(private val context: Context) {
                     }
                     SpeechRecognizer.ERROR_NETWORK,
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                        onSpeechDismissed?.invoke()
                         if (isListeningActive) {
                             _state.value = VoiceInputState.Listening("Reconnecting...")
-                            mainHandler.postDelayed({
-                                if (isListeningActive) restartListening()
-                            }, 1200)
+                            restartListening(delayMs = 1200L)
                         }
                     }
                     else -> {
+                        onSpeechDismissed?.invoke()
                         if (isListeningActive) {
-                            mainHandler.postDelayed({
-                                if (isListeningActive) restartListening()
-                            }, 400)
+                            restartListening(delayMs = 400L)
                         }
                     }
                 }
             }
 
             override fun onResults(results: Bundle?) {
+                if (sessionId != activeSessionId) return
+                activeSessionId++
+                lastEmittedPartial = ""
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = matches?.firstOrNull()?.trim() ?: ""
+                val text = matches?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotBlank()) {
                     onFinalResult?.invoke(text)
                 } else {
@@ -269,9 +301,16 @@ class VoiceInputManager(private val context: Context) {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (sessionId != activeSessionId || !isListeningActive) return
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = matches?.firstOrNull() ?: ""
-                if (text.isNotBlank() && isListeningActive) {
+                val primary = matches?.firstOrNull()?.trim().orEmpty()
+                val text = if (primary.isNotEmpty()) {
+                    primary
+                } else {
+                    partialResults?.getStringArrayList(EXTRA_UNSTABLE_TEXT)?.firstOrNull()?.trim().orEmpty()
+                }
+                if (text.isNotEmpty() && text != lastEmittedPartial) {
+                    lastEmittedPartial = text
                     _state.value = VoiceInputState.Listening("Listening...")
                     onPartialResult?.invoke(text)
                 }
@@ -282,9 +321,12 @@ class VoiceInputManager(private val context: Context) {
     }
 
     fun stop() {
-        if (!isListeningActive && _state.value is VoiceInputState.Idle) return
+        if (!isListeningActive && _state.value is VoiceInputState.Idle && speechRecognizer == null) return
         isListeningActive = false
-        mainHandler.post {
+        activeSessionId++
+        lastEmittedPartial = ""
+        cancelPendingCallbacks()
+        val cleanup: () -> Unit = {
             try {
                 speechRecognizer?.stopListening()
                 speechRecognizer?.cancel()
@@ -293,6 +335,11 @@ class VoiceInputManager(private val context: Context) {
             } catch (_: Exception) {}
             _state.value = VoiceInputState.Idle
             onSpeechDismissed?.invoke()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cleanup()
+        } else {
+            mainHandler.post(cleanup)
         }
     }
 
@@ -306,6 +353,7 @@ class VoiceInputManager(private val context: Context) {
     companion object {
         private const val GOOGLE_VOICE_PACKAGE = "com.google.android.googlequicksearchbox"
         private const val GOOGLE_VOICE_SERVICE = "com.google.android.voicesearch.service.RecognitionService"
+        private const val EXTRA_UNSTABLE_TEXT = "android.speech.extra.UNSTABLE_TEXT"
 
         @Volatile
         private var activeManagerInstance: VoiceInputManager? = null

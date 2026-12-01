@@ -29,6 +29,7 @@ data class KiebordPreferences(
     val soundOnKeypress: Boolean = false,
     val soundVolume: Int = 100, // 1 - 100%
     val longPressDelayMs: Int = 300, // 150 - 600 ms
+    val longPressPrimaryShortcutsEnabled: Boolean = true,
     val cursorTrackpadEnabled: Boolean = true,
     val spacebarSwipeMode: String = SPACEBAR_MODE_SWIPE_LAYOUT_HOLD_CURSOR,
     val oneHandedMode: String = ONE_HANDED_OFF,
@@ -73,12 +74,12 @@ data class KiebordPreferences(
     val autoSpaceAfterPunctuation: Boolean = true,
     val removeSpaceBeforePunctuation: Boolean = true,
     val traditionalMode: Boolean = false,
-    val suggestionBarMode: String = SUGGESTION_BAR_MODE_NORMAL,
+    val suggestionBarMode: String = SUGGESTION_BAR_MODE_SCROLLABLE,
     val emojiSuggestions: Boolean = true,
 
     // Toolbar rearrangement persistence
-    val pinnedTools: List<String> = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE"),
-    val drawerTools: List<String> = listOf("RESIZER", "FLOATING", "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "SETTINGS", "TRADITIONAL_MODE", "UNDO", "REDO", "EMOJI_ROW_TOGGLE"),
+    val pinnedTools: List<String> = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS"),
+    val drawerTools: List<String> = listOf("RESIZER", "FLOATING", "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "THEME_TOGGLE", "TRADITIONAL_MODE", "UNDO", "REDO", "EMOJI_ROW_TOGGLE"),
 
     // Voice Typing
     val voiceTypingEnabled: Boolean = true,

@@ -55,6 +55,7 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
         val SOUND_ON_KEYPRESS = booleanPreferencesKey("pref_sound_on_keypress")
         val SOUND_VOLUME = intPreferencesKey("pref_sound_volume")
         val LONG_PRESS_DELAY_MS = intPreferencesKey("pref_long_press_delay_ms")
+        val LONG_PRESS_PRIMARY_SHORTCUTS_ENABLED = booleanPreferencesKey("pref_long_press_primary_shortcuts_enabled")
         val CURSOR_TRACKPAD_ENABLED = booleanPreferencesKey("pref_cursor_trackpad_enabled")
         val SPACEBAR_SWIPE_MODE = stringPreferencesKey("pref_spacebar_swipe_mode")
         val ONE_HANDED_MODE = stringPreferencesKey("pref_one_handed_mode")
@@ -140,6 +141,7 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
                 soundOnKeypress = prefs[PreferencesKeys.SOUND_ON_KEYPRESS] ?: false,
                 soundVolume = prefs[PreferencesKeys.SOUND_VOLUME] ?: 100,
                 longPressDelayMs = prefs[PreferencesKeys.LONG_PRESS_DELAY_MS] ?: 300,
+                longPressPrimaryShortcutsEnabled = prefs[PreferencesKeys.LONG_PRESS_PRIMARY_SHORTCUTS_ENABLED] ?: true,
                 cursorTrackpadEnabled = prefs[PreferencesKeys.CURSOR_TRACKPAD_ENABLED] ?: true,
                 spacebarSwipeMode = prefs[PreferencesKeys.SPACEBAR_SWIPE_MODE] ?: KiebordPreferences.SPACEBAR_MODE_SWIPE_LAYOUT_HOLD_CURSOR,
                 oneHandedMode = prefs[PreferencesKeys.ONE_HANDED_MODE] ?: KiebordPreferences.ONE_HANDED_OFF,
@@ -192,35 +194,36 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
                 autoSpaceAfterPunctuation = prefs[PreferencesKeys.AUTO_SPACE_AFTER_PUNCTUATION] ?: true,
                 removeSpaceBeforePunctuation = prefs[PreferencesKeys.REMOVE_SPACE_BEFORE_PUNCTUATION] ?: true,
                 traditionalMode = prefs[PreferencesKeys.TRADITIONAL_MODE] ?: false,
-                suggestionBarMode = prefs[PreferencesKeys.SUGGESTION_BAR_MODE] ?: KiebordPreferences.SUGGESTION_BAR_MODE_NORMAL,
+                suggestionBarMode = prefs[PreferencesKeys.SUGGESTION_BAR_MODE] ?: KiebordPreferences.SUGGESTION_BAR_MODE_SCROLLABLE,
                 emojiSuggestions = prefs[PreferencesKeys.EMOJI_SUGGESTIONS] ?: true,
 
                 pinnedTools = run {
-                    val defaultPinned = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE")
-                    val allActionNames = listOf(
-                        "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE", "RESIZER", "FLOATING",
-                        "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "SETTINGS", "TRADITIONAL_MODE",
-                        "UNDO", "REDO", "EMOJI_ROW_TOGGLE"
+                    val defaultPinned = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS")
+                    val validActionNames = listOf(
+                        "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS", "THEME_TOGGLE", "RESIZER", "FLOATING",
+                        "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "TRADITIONAL_MODE",
+                        "UNDO", "REDO", "EMOJI_ROW_TOGGLE", "SHARE_BORNO"
                     )
                     prefs[PreferencesKeys.PINNED_TOOLS]?.let { raw ->
-                        raw.split(",").filter { it in allActionNames }.distinct()
+                        raw.split(",").filter { it in validActionNames }.distinct()
                     } ?: defaultPinned
                 },
                 drawerTools = run {
-                    val defaultPinned = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE")
-                    val defaultDrawer = listOf("RESIZER", "FLOATING", "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "SETTINGS", "TRADITIONAL_MODE", "UNDO", "REDO", "EMOJI_ROW_TOGGLE")
-                    val allActionNames = listOf(
-                        "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE", "RESIZER", "FLOATING",
-                        "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "SETTINGS", "TRADITIONAL_MODE",
+                    val defaultPinned = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS")
+                    val defaultDrawer = listOf("RESIZER", "FLOATING", "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "THEME_TOGGLE", "TRADITIONAL_MODE", "UNDO", "REDO", "EMOJI_ROW_TOGGLE")
+                    val coreActionNames = listOf(
+                        "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS", "THEME_TOGGLE", "RESIZER", "FLOATING",
+                        "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "TRADITIONAL_MODE",
                         "UNDO", "REDO", "EMOJI_ROW_TOGGLE"
                     )
+                    val validActionNames = coreActionNames + "SHARE_BORNO"
                     val pinnedList = prefs[PreferencesKeys.PINNED_TOOLS]?.let { raw ->
-                        raw.split(",").filter { it in allActionNames }.distinct()
+                        raw.split(",").filter { it in validActionNames }.distinct()
                     } ?: defaultPinned
                     val pinnedSet = pinnedList.toSet()
-                    val rawDrawer = prefs[PreferencesKeys.DRAWER_TOOLS]?.split(",")?.filter { it in allActionNames } ?: defaultDrawer
+                    val rawDrawer = prefs[PreferencesKeys.DRAWER_TOOLS]?.split(",")?.filter { it in validActionNames } ?: defaultDrawer
                     (rawDrawer.filter { it !in pinnedSet } +
-                        allActionNames.filter { it !in pinnedSet }).distinct()
+                        coreActionNames.filter { it !in pinnedSet }).distinct()
                 },
                 voiceTypingEnabled = prefs[PreferencesKeys.VOICE_TYPING_ENABLED] ?: true,
                 voiceTypingProvider = prefs[PreferencesKeys.VOICE_TYPING_PROVIDER] ?: KiebordPreferences.VOICE_PROVIDER_GOOGLE,
@@ -339,6 +342,10 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
 
     suspend fun updateLongPressDelayMs(delayMs: Int) {
         context.kiebordDataStore.edit { it[PreferencesKeys.LONG_PRESS_DELAY_MS] = delayMs.coerceIn(150, 600) }
+    }
+
+    suspend fun updateLongPressPrimaryShortcutsEnabled(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.LONG_PRESS_PRIMARY_SHORTCUTS_ENABLED] = enabled }
     }
 
     suspend fun updateCursorTrackpadEnabled(enabled: Boolean) {
@@ -552,16 +559,16 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
     }
 
     suspend fun updateToolbarTools(pinned: List<String>, drawer: List<String>) {
-        val defaultPinned = listOf("EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE")
-        val allActionNames = listOf(
-            "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "THEME_TOGGLE", "RESIZER", "FLOATING",
-            "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "SETTINGS", "TRADITIONAL_MODE",
+        val coreActionNames = listOf(
+            "EMOJI", "TEXT_EDIT", "NUMBER_PAD", "CLIPBOARD", "SETTINGS", "THEME_TOGGLE", "RESIZER", "FLOATING",
+            "NUMBER_ROW_TOGGLE", "SECONDARY_KEYS_TOGGLE", "KEY_POPUP_TOGGLE", "ONE_HANDED", "TRADITIONAL_MODE",
             "UNDO", "REDO", "EMOJI_ROW_TOGGLE"
         )
-        val sanitizedPinned = pinned.filter { it in allActionNames }.distinct()
+        val validActionNames = coreActionNames + "SHARE_BORNO"
+        val sanitizedPinned = pinned.filter { it in validActionNames }.distinct()
         val pinnedSet = sanitizedPinned.toSet()
-        val sanitizedDrawer = (drawer.filter { it in allActionNames && it !in pinnedSet } +
-            allActionNames.filter { it !in pinnedSet }).distinct()
+        val sanitizedDrawer = (drawer.filter { it in validActionNames && it !in pinnedSet } +
+            coreActionNames.filter { it !in pinnedSet }).distinct()
 
         context.kiebordDataStore.edit {
             it[PreferencesKeys.PINNED_TOOLS] = sanitizedPinned.joinToString(",")
@@ -586,6 +593,45 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
         val clamped = hours.coerceIn(1, 48)
         fastCache.edit().putInt("auto_delete_recent_clips_duration_hours", clamped).apply()
         context.kiebordDataStore.edit { it[PreferencesKeys.AUTO_DELETE_RECENT_CLIPS_DURATION_HOURS] = clamped }
+    }
+
+    suspend fun updateOnboardingLayouts(enabledLayouts: Set<String>, primaryLayoutId: String) {
+        if (enabledLayouts.isEmpty()) return
+        context.kiebordDataStore.edit { prefs ->
+            val sanitizedEnabled = enabledLayouts.toMutableSet()
+            val resolvedPrimary = if (primaryLayoutId in sanitizedEnabled) {
+                primaryLayoutId
+            } else {
+                sanitizedEnabled.first()
+            }
+            prefs[PreferencesKeys.ENABLED_LAYOUT_IDS] = sanitizedEnabled
+            prefs[PreferencesKeys.PRIMARY_LAYOUT_ID] = resolvedPrimary
+
+            val existingOrder = prefs[PreferencesKeys.ENABLED_LAYOUT_ORDER]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && it in sanitizedEnabled }
+                ?.toMutableList()
+                ?: mutableListOf()
+            for (id in sanitizedEnabled) {
+                if (id !in existingOrder) existingOrder.add(id)
+            }
+            prefs[PreferencesKeys.ENABLED_LAYOUT_ORDER] = existingOrder.joinToString(",")
+        }
+    }
+
+    suspend fun completeOnboarding(
+        showNumberRow: Boolean,
+        showSecondaryKeys: Boolean,
+        showKeyBorders: Boolean
+    ) {
+        fastCache.edit().putBoolean("setup_completed", true).apply()
+        context.kiebordDataStore.edit { prefs ->
+            prefs[PreferencesKeys.SHOW_NUMBER_ROW] = showNumberRow
+            prefs[PreferencesKeys.SHOW_SECONDARY_KEYS] = showSecondaryKeys
+            prefs[PreferencesKeys.SHOW_KEY_BORDERS] = showKeyBorders
+            prefs[PreferencesKeys.SETUP_COMPLETED] = true
+        }
     }
 
     suspend fun updateSetupCompleted(completed: Boolean) {

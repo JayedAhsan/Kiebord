@@ -127,6 +127,7 @@ import com.codepotro.borno.feature.ime.ui.textedit.TextAction
 import com.codepotro.borno.feature.ime.ui.textedit.TextEditPanelView
 import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelView
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
+import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionLongPressDialog
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionStripView
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -161,14 +162,19 @@ fun KeyboardRootView(
     onKeyTap: (KeyDef) -> Unit,
     onKeyLongPress: (KeyDef) -> Unit,
     onTextAction: (TextAction, Boolean) -> Boolean = { _, _ -> false },
+    onSpacebarTrackpadStart: () -> Unit = {},
+    onSpacebarTrackpadMove: ((Int) -> Boolean)? = null,
+    onSpacebarTrackpadEnd: () -> Unit = {},
     onThemeToggle: () -> Unit = {},
     onOpenThemeSettings: () -> Unit = onThemeToggle,
     defaultOneHandedMode: String = "OFF",
     onOneHandedModeChange: ((String) -> Unit)? = null,
     suggestions: List<SuggestionCandidate> = emptyList(),
-    suggestionBarMode: String = KiebordPreferences.SUGGESTION_BAR_MODE_NORMAL,
+    suggestionBarMode: String = KiebordPreferences.SUGGESTION_BAR_MODE_SCROLLABLE,
     onCandidateSelect: (SuggestionCandidate) -> Unit = {},
     onUnlearnWord: (String) -> Unit = {},
+    hasPersonalMapping: (String) -> Boolean = { false },
+    onSetMapping: (String) -> Unit = {},
     clipboardManager: SandboxedClipboardManager? = null,
     onPasteClip: (String) -> Unit = {},
     onOpenClipboardSettings: () -> Unit = {},
@@ -204,6 +210,7 @@ fun KeyboardRootView(
     onDeleteSwipeMove: (Float) -> Unit = {},
     onDeleteSwipeEnd: () -> Unit = {},
     onDeleteSwipeCancel: () -> Unit = {},
+    onDeleteLongPressEnd: () -> Unit = {},
     fastDeleteEnabled: Boolean = false,
     selectiveDeleteEnabled: Boolean = true,
     spacebarSwipeMode: String = KiebordPreferences.SPACEBAR_MODE_SWIPE_LAYOUT_HOLD_CURSOR,
@@ -222,6 +229,7 @@ fun KeyboardRootView(
     gestureTypingEnabled: Boolean = true,
     showGestureTrail: Boolean = true,
     longPressDelayMs: Long = 300L,
+    longPressPrimaryShortcutsEnabled: Boolean = true,
     cursorTrackpadEnabled: Boolean = true,
     inputSessionId: Int = 0,
     actionKeyVisual: ActionKeyVisual = ActionKeyVisual.DefaultEnter,
@@ -286,7 +294,8 @@ fun KeyboardRootView(
     var lastPredictTimeMs by remember { mutableStateOf(0L) }
 
     var isLanguagePickerOpen by remember { mutableStateOf(false) }
-    var unlearnCandidateTarget by remember { mutableStateOf<SuggestionCandidate?>(null) }
+    var longPressedCandidateTarget by remember { mutableStateOf<SuggestionCandidate?>(null) }
+    var isEditingExistingMapping by remember { mutableStateOf(false) }
     var isSpacebarSwiping by remember { mutableStateOf(false) }
     var spacebarSwipeDeltaX by remember { mutableFloatStateOf(0f) }
 
@@ -315,27 +324,29 @@ fun KeyboardRootView(
         ToolbarAction.TEXT_EDIT,
         ToolbarAction.NUMBER_PAD,
         ToolbarAction.CLIPBOARD,
-        ToolbarAction.THEME_TOGGLE
+        ToolbarAction.SETTINGS
     )
     val defaultDrawer = listOf(
         ToolbarAction.RESIZER,
+        ToolbarAction.FLOATING,
         ToolbarAction.NUMBER_ROW_TOGGLE,
         ToolbarAction.SECONDARY_KEYS_TOGGLE,
         ToolbarAction.KEY_POPUP_TOGGLE,
         ToolbarAction.ONE_HANDED,
-        ToolbarAction.SETTINGS,
+        ToolbarAction.THEME_TOGGLE,
         ToolbarAction.TRADITIONAL_MODE,
         ToolbarAction.UNDO,
-        ToolbarAction.REDO
+        ToolbarAction.REDO,
+        ToolbarAction.EMOJI_ROW_TOGGLE
     )
     var pinnedTools by remember(initialPinnedTools) {
-        val pinned = (initialPinnedTools ?: defaultPinned).distinct()
+        val pinned = (initialPinnedTools ?: defaultPinned).filter { it != ToolbarAction.SHARE_BORNO }.distinct()
         mutableStateOf(pinned)
     }
     var drawerTools by remember(initialDrawerTools, initialPinnedTools) {
-        val pSet = (initialPinnedTools ?: defaultPinned).toSet()
-        val dList = ((initialDrawerTools ?: defaultDrawer).filter { it !in pSet } +
-            ToolbarAction.values().filter { it !in pSet }).distinct()
+        val pSet = (initialPinnedTools ?: defaultPinned).filter { it != ToolbarAction.SHARE_BORNO }.toSet()
+        val dList = ((initialDrawerTools ?: defaultDrawer).filter { it != ToolbarAction.SHARE_BORNO && it !in pSet } +
+            ToolbarAction.values().filter { it != ToolbarAction.SHARE_BORNO && it !in pSet }).distinct()
         mutableStateOf(dList)
     }
 
@@ -345,10 +356,10 @@ fun KeyboardRootView(
     var drawerContainerBounds by remember { mutableStateOf<Rect?>(null) }
 
     val updateTools: (List<ToolbarAction>, List<ToolbarAction>) -> Unit = { newPinned, newDrawer ->
-        val sanitizedPinned = newPinned.distinct()
+        val sanitizedPinned = newPinned.filter { it != ToolbarAction.SHARE_BORNO }.distinct()
         val pinnedSet = sanitizedPinned.toSet()
-        val allActions = ToolbarAction.values().toList()
-        val sanitizedDrawer = (newDrawer.filter { it !in pinnedSet } +
+        val allActions = ToolbarAction.values().filter { it != ToolbarAction.SHARE_BORNO }
+        val sanitizedDrawer = (newDrawer.filter { it != ToolbarAction.SHARE_BORNO && it !in pinnedSet } +
             allActions.filter { it !in pinnedSet }).distinct()
 
         toolbarItemBounds.keys.retainAll(sanitizedPinned.toSet())
@@ -435,6 +446,18 @@ fun KeyboardRootView(
     var emojiSearchQuery by remember { mutableStateOf("") }
 
     val handleKeyTapUnified: (KeyDef) -> Unit = { key ->
+        if (gestureTrail.isNotEmpty() || fadingTrail.isNotEmpty() || liveGestureCandidate != null) {
+            livePredictJob?.cancel()
+            livePredictJob = null
+            fadingTrailJob?.cancel()
+            fadingTrailJob = null
+            gestureTrail = emptyList()
+            fadingTrail = emptyList()
+            liveGestureCandidate = null
+        }
+        if (isToolbarOptionsVisible && (key.type == KeyType.CHARACTER || key.type == KeyType.DELETE || key.type == KeyType.SPACE)) {
+            isToolbarOptionsVisible = false
+        }
         if (voiceInputState is VoiceInputState.Listening) {
             onDismissVoiceTyping()
         }
@@ -841,9 +864,17 @@ fun KeyboardRootView(
             isEmojiOpen = false
             isTextEditOpen = false
             isClipboardOpen = false
+            undoActionPillState = null
             isResizerOpen = false
             isSuggestionsExpanded = false
             isLanguagePickerOpen = false
+            livePredictJob?.cancel()
+            livePredictJob = null
+            fadingTrailJob?.cancel()
+            fadingTrailJob = null
+            gestureTrail = emptyList()
+            fadingTrail = emptyList()
+            liveGestureCandidate = null
             clipboardManager?.syncFromSystemClipboard(context)
         }
     }
@@ -1055,8 +1086,14 @@ fun KeyboardRootView(
                 isSuggestionsExpanded = false
                 isLanguagePickerOpen = false
                 try {
-                    val intent = android.content.Intent(context, Class.forName("com.codepotro.borno.kiebord.MainActivity")).apply {
-                        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                    val activityClass = runCatching {
+                        Class.forName("${context.packageName}.MainActivity")
+                    }.getOrNull() ?: Class.forName("com.codepotro.borno.kiebord.MainActivity")
+                    val intent = android.content.Intent(context, activityClass).apply {
+                        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra("navigate_to", "main")
                     }
                     context.startActivity(intent)
                 } catch (_: Exception) {}
@@ -1084,6 +1121,7 @@ fun KeyboardRootView(
                 showEmojiRow = !showEmojiRow
                 onEmojiRowToggle?.invoke(showEmojiRow)
             }
+            ToolbarAction.SHARE_BORNO -> Unit
         }
     }
 
@@ -1172,7 +1210,8 @@ fun KeyboardRootView(
             TextEditPanelView(
                 onTextAction = { action, isSelecting -> onTextAction(action, isSelecting) },
                 onClose = { isTextEditOpen = false },
-                height = toolbarHeight + keyboardContentHeight
+                height = toolbarHeight + keyboardContentHeight,
+                modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset)
             )
         } else if (isClipboardOpen) {
             ClipboardPanelView(
@@ -1191,6 +1230,7 @@ fun KeyboardRootView(
                 },
                 onClose = { isClipboardOpen = false },
                 height = toolbarHeight + keyboardContentHeight,
+                modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset),
                 onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) }
             )
         } else if (isEmojiOpen) {
@@ -1376,7 +1416,10 @@ fun KeyboardRootView(
                                 onCandidateSelect(candidate)
                             },
                             onCandidateLongClick = { candidate ->
-                                unlearnCandidateTarget = candidate
+                                if (candidate.text.isNotBlank()) {
+                                    isEditingExistingMapping = hasPersonalMapping(candidate.text)
+                                    longPressedCandidateTarget = candidate
+                                }
                             },
                             mode = suggestionBarMode,
                             isExpanded = isSuggestionsExpanded,
@@ -1717,8 +1760,14 @@ fun KeyboardRootView(
                     ) {
                         // Shared MoreKeys & key press handlers for NumberRowBar and keyboard rows
 
-                    val openMoreKeysForAnchor: (KeyDef, Rect) -> Unit = { keyDef, keyRect ->
-                        val effectiveItems = if (keyDef.isEnterKey()) keyDef.resolveActionMoreKeys(keyDef.moreKeys) else keyDef.moreKeys
+                    val openMoreKeysForAnchor: (KeyDef, Rect) -> Unit = openMoreKeys@{ keyDef, keyRect ->
+                        val rawItems = if (keyDef.isEnterKey()) keyDef.resolveActionMoreKeys(keyDef.moreKeys) else keyDef.moreKeys
+                        val effectiveItems = if (longPressPrimaryShortcutsEnabled) {
+                            rawItems
+                        } else {
+                            rawItems.filterNot { KeyDef.isPrimaryShortcutToken(it) }
+                        }
+                        if (effectiveItems.isEmpty()) return@openMoreKeys
                         val dims = MoreKeysLayoutHelper.calculateDimensions(
                             density = density.density,
                             scaleFactor = scaleFactor,
@@ -1939,6 +1988,7 @@ fun KeyboardRootView(
                             onDeleteSwipeMove = onDeleteSwipeMove,
                             onDeleteSwipeEnd = onDeleteSwipeEnd,
                             onDeleteSwipeCancel = onDeleteSwipeCancel,
+                            onDeleteLongPressEnd = onDeleteLongPressEnd,
                             fastDeleteEnabled = fastDeleteEnabled,
                             selectiveDeleteEnabled = selectiveDeleteEnabled,
                             onFastDelete = onFastDelete,
@@ -2017,6 +2067,7 @@ fun KeyboardRootView(
                                 scaleFactor = scaleFactor,
                                 gestureTypingEnabled = isEffectiveGestureTypingEnabled,
                                 longPressDelayMs = longPressDelayMs,
+                                longPressPrimaryShortcutsEnabled = longPressPrimaryShortcutsEnabled,
                                 modifier = Modifier
                                     .weight(effectiveKey.widthWeight)
                                     .fillMaxHeight(),
@@ -2033,6 +2084,7 @@ fun KeyboardRootView(
                                 onDeleteSwipeMove = onDeleteSwipeMove,
                                 onDeleteSwipeEnd = onDeleteSwipeEnd,
                                 onDeleteSwipeCancel = onDeleteSwipeCancel,
+                                onDeleteLongPressEnd = onDeleteLongPressEnd,
                                 fastDeleteEnabled = fastDeleteEnabled,
                                 selectiveDeleteEnabled = selectiveDeleteEnabled,
                                 spacebarSwipeMode = spacebarSwipeMode,
@@ -2065,15 +2117,27 @@ fun KeyboardRootView(
                                 onKeyPositioned = { _, coords ->
                                     cellCoordinatesMap.put((rowIndex shl 16) or (keyIndex and 0xFFFF), coords)
                                 },
-                                onSpacebarTrackpad = { direction ->
-                                    if (cursorTrackpadEnabled) {
-                                        val didMove = onTextAction(
-                                            if (direction > 0) TextAction.MOVE_RIGHT else TextAction.MOVE_LEFT,
-                                            false
-                                        )
+                                onSpacebarTrackpad = { steps ->
+                                    if (cursorTrackpadEnabled && steps != 0) {
+                                        onSpacebarTrackpadStart()
+                                        val didMove = if (onSpacebarTrackpadMove != null) {
+                                            onSpacebarTrackpadMove(steps)
+                                        } else {
+                                            val action = if (steps > 0) TextAction.MOVE_RIGHT else TextAction.MOVE_LEFT
+                                            var movedAny = false
+                                            repeat(Math.abs(steps)) {
+                                                if (onTextAction(action, false)) movedAny = true
+                                            }
+                                            movedAny
+                                        }
                                         if (didMove) {
                                             performHaptic(HapticFeedbackType.TextHandleMove)
                                         }
+                                    }
+                                },
+                                onSpacebarTrackpadEnd = {
+                                    if (cursorTrackpadEnabled) {
+                                        onSpacebarTrackpadEnd()
                                     }
                                 },
                                 onShowMoreKeys = handleShowMoreKeys,
@@ -2171,7 +2235,7 @@ fun KeyboardRootView(
                                         slidingHoveredKey = hoveredKey
                                         slidingHoveredBounds = hoveredBounds
 
-                                        if (hoveredKey != null && (hoveredKey.moreKeys.isNotEmpty() || hoveredKey.isEnterKey())) {
+                                        if (hoveredKey != null && hoveredKey.moreKeys(effectiveShiftState, includePrimaryShortcuts = longPressPrimaryShortcutsEnabled).isNotEmpty()) {
                                             val targetKey = hoveredKey
                                             val targetBounds = hoveredBounds!!
                                             slidingDwellJob = coroutineScope.launch {
@@ -2418,7 +2482,10 @@ fun KeyboardRootView(
                         onCandidateSelect(candidate)
                     },
                     onCandidateLongClick = { candidate ->
-                        unlearnCandidateTarget = candidate
+                        if (candidate.text.isNotBlank()) {
+                            isEditingExistingMapping = hasPersonalMapping(candidate.text)
+                            longPressedCandidateTarget = candidate
+                        }
                     },
                     onDelete = {
                         onKeyTap(KeyDef(type = KeyType.DELETE))
@@ -2885,17 +2952,24 @@ fun KeyboardRootView(
             )
         }
 
-        // 7. Unlearn Learned Word Confirmation Dialog
-        if (unlearnCandidateTarget != null) {
-            val candidateToUnlearn = unlearnCandidateTarget!!
-            UnlearnWordConfirmationDialog(
-                word = candidateToUnlearn.text,
-                onConfirm = {
-                    onUnlearnWord(candidateToUnlearn.text)
-                    unlearnCandidateTarget = null
+        // 7. Suggestion Long-Press Action Dialog (Set/Edit Mapping & Remove Word for learned words)
+        if (longPressedCandidateTarget != null) {
+            val candidate = longPressedCandidateTarget!!
+            SuggestionLongPressDialog(
+                word = candidate.text,
+                isLearned = candidate.isLearned,
+                hasMapping = isEditingExistingMapping,
+                onSetMapping = {
+                    onSetMapping(candidate.text)
+                    longPressedCandidateTarget = null
                     performHaptic(HapticFeedbackType.LongPress)
                 },
-                onDismiss = { unlearnCandidateTarget = null },
+                onRemoveWord = {
+                    onUnlearnWord(candidate.text)
+                    longPressedCandidateTarget = null
+                    performHaptic(HapticFeedbackType.LongPress)
+                },
+                onDismiss = { longPressedCandidateTarget = null },
                 modifier = Modifier
                     .padding(top = popupHeadroomDp)
                     .matchParentSize()
@@ -3263,111 +3337,6 @@ fun GestureTrailOverlay(
     }
 }
 
-/**
- * Confirmation dialog popup shown when a learned suggestion candidate is long-pressed,
- * prompting the user to unlearn and remove it from the personalized dictionary.
- */
-@Composable
-fun UnlearnWordConfirmationDialog(
-    word: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = KiebordTheme.colorScheme
-
-    Box(
-        modifier = modifier
-            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .width(280.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colorScheme.containerBackground)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) {} // consume touch events
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Remove learned word?",
-                color = colorScheme.keyForeground,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = KiebordTheme.fontFamily,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Do you want to remove \"$word\" from your learned suggestions?",
-                color = colorScheme.keyForeground.copy(alpha = 0.8f),
-                fontSize = 14.sp,
-                fontFamily = KiebordTheme.fontFamily,
-                textAlign = TextAlign.Center,
-                lineHeight = 19.sp
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Cancel",
-                        color = colorScheme.keyForeground.copy(alpha = 0.7f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = KiebordTheme.fontFamily
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                val removeBtnFg = ThemeColorUtils.ensureContrast(
-                    foreground = colorScheme.actionKeyForeground,
-                    background = colorScheme.accentColor,
-                    minContrast = 4.0f
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colorScheme.accentColor)
-                        .clickable { onConfirm() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Remove",
-                        color = removeBtnFg,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = KiebordTheme.fontFamily
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun VoiceTypingCenterBar(
     statusText: String,
@@ -3477,6 +3446,7 @@ private fun NumberPadExtendedLayout(
     onDeleteSwipeMove: (Float) -> Unit,
     onDeleteSwipeEnd: () -> Unit,
     onDeleteSwipeCancel: () -> Unit,
+    onDeleteLongPressEnd: () -> Unit = {},
     fastDeleteEnabled: Boolean = false,
     selectiveDeleteEnabled: Boolean = true,
     onFastDelete: () -> Unit = {},
@@ -3699,6 +3669,7 @@ private fun NumberPadExtendedLayout(
                                 onDeleteSwipeMove = onDeleteSwipeMove,
                                 onDeleteSwipeEnd = onDeleteSwipeEnd,
                                 onDeleteSwipeCancel = onDeleteSwipeCancel,
+                                onDeleteLongPressEnd = onDeleteLongPressEnd,
                                 fastDeleteEnabled = fastDeleteEnabled,
                                 selectiveDeleteEnabled = selectiveDeleteEnabled,
                                 onFastDelete = onFastDelete,
@@ -3755,6 +3726,7 @@ private fun NumberPadExtendedLayout(
                     onDeleteSwipeMove = onDeleteSwipeMove,
                     onDeleteSwipeEnd = onDeleteSwipeEnd,
                     onDeleteSwipeCancel = onDeleteSwipeCancel,
+                    onDeleteLongPressEnd = onDeleteLongPressEnd,
                     fastDeleteEnabled = fastDeleteEnabled,
                     onFastDelete = onFastDelete,
                     onShowMoreKeys = handleShowMoreKeys,

@@ -28,6 +28,19 @@
     "credit": "Touchscreen-optimized m17n input method rules for Bangla typing (https://github.com/KhiproTeam/khipro-mim-touchscreen and https://github.com/KhiproTeam/khipro-dark-m17n)"
   },
   {
+    "id": "unijoy",
+    "name": "Unijoy Layout",
+    "language": "bn",
+    "version": 1,
+    "author": "Md. Rifat Hasan Jihan",
+    "description": "Unijoy fixed Bangla keyboard layout",
+    "downloadUrl": "https://raw.githubusercontent.com/JayedAhsan/Kiebord/main/language-packs/releases/unijoy.bornolang",
+    "sha256": "7d14bc1055db4fddb11e2ec223e29358c9da50141b1cec9a6ee21686469869dd",
+    "sizeBytes": 2476,
+    "hasDictionary": false,
+    "credit": "Original Unijoy Bangla Unicode layout by Ekushey (https://ekushey.org)"
+  },
+  {
     "id": "shorolipi",
     "name": "Shörolipi Layouts",
     "language": "bn-Latn",

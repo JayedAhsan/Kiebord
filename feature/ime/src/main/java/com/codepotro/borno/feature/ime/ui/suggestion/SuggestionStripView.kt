@@ -57,10 +57,11 @@ fun SuggestionStripView(
     candidates: List<SuggestionCandidate>,
     onCandidateClick: (SuggestionCandidate) -> Unit,
     onCandidateLongClick: ((SuggestionCandidate) -> Unit)? = null,
-    mode: String = KiebordPreferences.SUGGESTION_BAR_MODE_NORMAL,
+    mode: String = KiebordPreferences.SUGGESTION_BAR_MODE_SCROLLABLE,
     isExpanded: Boolean = false,
     scaleFactor: Float = 1.0f,
     isFloating: Boolean = false,
+    maxVisibleCandidates: Int = 3,
     onExpandToggle: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -100,13 +101,14 @@ fun SuggestionStripView(
         val cornerRadius = (8 * effectiveScale).coerceIn(6f, 10f).dp
 
         // Dynamically determine visible candidates:
-        // Try 3 candidates -> if they do not fit, try 2 -> if they do not fit, show 1.
+        // Try up to maxVisibleCandidates (4 when enabled or emoji present, else 3) -> 3 -> 2 -> 1.
         // Never truncate any candidate.
         val visibleCandidates = remember(
             candidates,
             totalWidthPx,
             isScrollableMode,
             isExpanded,
+            maxVisibleCandidates,
             onExpandToggle != null,
             fontFamily,
             primaryFontSize,
@@ -148,7 +150,7 @@ fun SuggestionStripView(
                     }
                 }
 
-                if (hasEmoji && candidates.size >= 4) {
+                if ((maxVisibleCandidates >= 4 || hasEmoji) && candidates.size >= 4) {
                     val pool4 = candidates.take(4)
                     val needsBtn4 = candidates.size > 4 || isExpanded
                     val availWidth4 = if (needsBtn4 && onExpandToggle != null) availableWithBtn else availableWithoutBtn
@@ -237,7 +239,9 @@ fun SuggestionStripView(
                         key(candidate.text) {
                             val isPrimary = candidate.isPrimary
                             val isRaw = candidate.rawInput != null && candidate.text == candidate.rawInput
-                            val isLearnedWithAction = candidate.isLearned && onCandidateLongClick != null
+                            val hasLongClickAction = onCandidateLongClick != null &&
+                                    candidate.text.isNotBlank() &&
+                                    !com.codepotro.borno.feature.ime.ui.emoji.EmojiSearchCatalog.isEmoji(candidate.text)
 
                             if (index > 0) {
                                 Box(
@@ -248,7 +252,7 @@ fun SuggestionStripView(
                                 )
                             }
 
-                            val chipClickModifier = if (isLearnedWithAction) {
+                            val chipClickModifier = if (hasLongClickAction) {
                                 Modifier.combinedClickable(
                                     onClick = { onCandidateClick(candidate) },
                                     onLongClick = { onCandidateLongClick(candidate) }
@@ -297,7 +301,9 @@ fun SuggestionStripView(
                         key(candidate.text) {
                             val isPrimary = candidate.isPrimary
                             val isRaw = candidate.rawInput != null && candidate.text == candidate.rawInput
-                            val isLearnedWithAction = candidate.isLearned && onCandidateLongClick != null
+                            val hasLongClickAction = onCandidateLongClick != null &&
+                                    candidate.text.isNotBlank() &&
+                                    !com.codepotro.borno.feature.ime.ui.emoji.EmojiSearchCatalog.isEmoji(candidate.text)
 
                             // Clean vertical divider between candidate slots
                             if (index > 0) {
@@ -309,7 +315,7 @@ fun SuggestionStripView(
                                 )
                             }
 
-                            val chipClickModifier = if (isLearnedWithAction) {
+                            val chipClickModifier = if (hasLongClickAction) {
                                 Modifier.combinedClickable(
                                     onClick = { onCandidateClick(candidate) },
                                     onLongClick = { onCandidateLongClick(candidate) }
