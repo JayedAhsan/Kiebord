@@ -52,5 +52,18 @@
     "sizeBytes": 4507,
     "hasDictionary": false,
     "credit": "Based on InScript mobile layout"
+  },
+  {
+    "id": "akkhor",
+    "name": "Akkhor Layout",
+    "language": "bn",
+    "version": 1,
+    "author": "Codepotro",
+    "description": "Akkhor fixed Bangla keyboard layout",
+    "downloadUrl": "https://raw.githubusercontent.com/JayedAhsan/Kiebord/main/language-packs/releases/akkhor.bornolang",
+    "sha256": "1eca5debd12f5c9dbe65152a1242732c21efb92f49ddc5c9f64d3e2b536b8f67",
+    "sizeBytes": 3020,
+    "hasDictionary": false,
+    "credit": "Based on AOSP LatinIME rows_bengali_akkhor / rowkeys_bengali_akkhor1-3 (Apache-2.0)"
   }
 ]
