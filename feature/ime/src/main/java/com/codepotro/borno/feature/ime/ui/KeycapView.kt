@@ -255,6 +255,7 @@ fun KeycapView(
                             var isSlidingDrag = false
                             var isSpacebarDwellReady = false
                             var isSpacebarSwipingLayout = false
+                            var spacebarSwipeEnded = false
                             var initialSpacebarSwipeX = 0f
                             var isSpacebarTrackpadActive = false
                             var isGestureTyping = false
@@ -342,6 +343,7 @@ fun KeycapView(
                                     }
                                 } else if (isSpacebarSwipingLayout) {
                                     val effectiveDeltaX = delta.x - initialSpacebarSwipeX
+                                    spacebarSwipeEnded = true
                                     currentOnSpacebarSwipeEnd.value(effectiveDeltaX)
                                 } else if (isSpacebarTrackpadActive) {
                                     // Trackpad gesture completed, don't emit normal space tap
@@ -575,6 +577,10 @@ fun KeycapView(
                             } finally {
                                 spacebarDwellJob?.cancel()
                                 longPressJob?.cancel()
+                                if (isSpacebarSwipingLayout && !spacebarSwipeEnded) {
+                                    spacebarSwipeEnded = true
+                                    currentOnSpacebarSwipeEnd.value(0f)
+                                }
                                 if (isSpacebarTrackpadActive) {
                                     isSpacebarTrackpadActive = false
                                     currentOnSpacebarTrackpadEnd.value()
@@ -792,11 +798,7 @@ fun KeycapView(
             KeyType.SPACE -> {
                 Text(
                     text = key.displayLabel(shiftState).ifEmpty { "English" },
-                    color = if (isPressed && colorScheme.keyPressedForeground != Color.Unspecified) {
-                        colorScheme.keyPressedForeground
-                    } else {
-                        colorScheme.keyForeground.copy(alpha = 0.45f)
-                    },
+                    color = foregroundColor,
                     fontSize = (15.5f * fontScaleFactor).coerceAtLeast(8f).sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = KiebordTheme.fontFamily,

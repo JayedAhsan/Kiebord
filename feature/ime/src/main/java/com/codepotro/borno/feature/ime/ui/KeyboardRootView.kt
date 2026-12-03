@@ -123,6 +123,7 @@ import com.codepotro.borno.feature.ime.ui.emoji.EmojiSearchResultsStrip
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiSearchCatalog
 import com.codepotro.borno.feature.ime.ui.resizer.LiveResizerOverlay
 import com.codepotro.borno.feature.ime.action.ActionKeyVisual
+import com.codepotro.borno.feature.ime.action.SpacebarLayoutSwipeHelper
 import com.codepotro.borno.feature.ime.ui.textedit.TextAction
 import com.codepotro.borno.feature.ime.ui.textedit.TextEditPanelView
 import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelView
@@ -300,23 +301,19 @@ fun KeyboardRootView(
     var isSpacebarSwiping by remember { mutableStateOf(false) }
     var spacebarSwipeDeltaX by remember { mutableFloatStateOf(0f) }
 
-    val effectiveLayoutList = remember(enabledLayoutIds, layout.id) {
-        val list = enabledLayoutIds.ifEmpty { listOf(layout.id) }
-        if (list.contains(layout.id)) list else list + layout.id
+    val activeAlphaLayoutId = remember(layout.id, primaryAlphaLayout.id) {
+        SpacebarLayoutSwipeHelper.resolveActiveAlphaLayoutId(layout, primaryAlphaLayout)
     }
-    val currentLayoutIndex = remember(effectiveLayoutList, layout.id) {
-        effectiveLayoutList.indexOf(layout.id).coerceAtLeast(0)
+    val effectiveLayoutList = remember(enabledLayoutIds, activeAlphaLayoutId) {
+        SpacebarLayoutSwipeHelper.resolveEffectiveLayoutList(enabledLayoutIds, activeAlphaLayoutId)
+    }
+    val currentLayoutIndex = remember(effectiveLayoutList, activeAlphaLayoutId) {
+        SpacebarLayoutSwipeHelper.resolveCurrentIndex(effectiveLayoutList, activeAlphaLayoutId)
     }
     val commitThresholdPx = with(density) { 56.dp.toPx() }
     val n = effectiveLayoutList.size
     val targetSwipeIndex = if (isSpacebarSwiping && n > 1) {
-        if (spacebarSwipeDeltaX >= commitThresholdPx) {
-            (currentLayoutIndex + 1) % n
-        } else if (spacebarSwipeDeltaX <= -commitThresholdPx) {
-            (currentLayoutIndex - 1 + n) % n
-        } else {
-            currentLayoutIndex
-        }
+        SpacebarLayoutSwipeHelper.resolveTargetIndex(n, currentLayoutIndex, spacebarSwipeDeltaX, commitThresholdPx)
     } else currentLayoutIndex
 
     // Phase 5, 6 & 8: Toolbar, Emoji, Resizer, Number row, TextEdit, Clipboard, and Tools Drawer states
@@ -2093,25 +2090,25 @@ fun KeyboardRootView(
                                 cursorTrackpadEnabled = cursorTrackpadEnabled,
                                 onFastDelete = onFastDelete,
                                 onSpacebarSwipeMove = { deltaX ->
-                                    isSpacebarSwiping = true
-                                    spacebarSwipeDeltaX = deltaX
+                                    if (n > 1) {
+                                        isSpacebarSwiping = true
+                                        spacebarSwipeDeltaX = deltaX
+                                    }
                                 },
                                 onSpacebarSwipeEnd = { finalDeltaX ->
                                     if (isSpacebarSwiping && n > 1) {
-                                        val finalTarget = if (finalDeltaX >= commitThresholdPx) {
-                                            (currentLayoutIndex + 1) % n
-                                        } else if (finalDeltaX <= -commitThresholdPx) {
-                                            (currentLayoutIndex - 1 + n) % n
-                                        } else {
-                                            currentLayoutIndex
-                                        }
-                                        val newLayoutId = effectiveLayoutList.getOrNull(finalTarget)
-                                        if (newLayoutId != null && newLayoutId != layout.id) {
+                                        val newLayoutId = SpacebarLayoutSwipeHelper.resolveSwipeTargetLayoutId(
+                                            effectiveLayoutList = effectiveLayoutList,
+                                            activeAlphaLayoutId = activeAlphaLayoutId,
+                                            deltaX = finalDeltaX,
+                                            commitThresholdPx = commitThresholdPx
+                                        )
+                                        if (newLayoutId != null) {
                                             onSwitchToLayout(newLayoutId)
                                         }
-                                        isSpacebarSwiping = false
-                                        spacebarSwipeDeltaX = 0f
                                     }
+                                    isSpacebarSwiping = false
+                                    spacebarSwipeDeltaX = 0f
                                 },
                                 onSpacebarDwellReady = {
                                     performHaptic(HapticFeedbackType.TextHandleMove)
@@ -2928,7 +2925,7 @@ fun KeyboardRootView(
             }
 
             LanguageSelectionDialog(
-                currentLayoutId = layout.id,
+                currentLayoutId = activeAlphaLayoutId,
                 enabledLayoutIds = effectiveLayoutList,
                 onSelectLayout = { selectedId ->
                     isLanguagePickerOpen = false
