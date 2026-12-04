@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -48,9 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
+import com.codepotro.borno.common.model.KeyDef
+import com.codepotro.borno.common.model.KeyType
 import com.codepotro.borno.feature.ime.R
 import com.codepotro.borno.theme.KeyboardColorScheme
 import com.codepotro.borno.theme.KiebordTheme
+import com.codepotro.borno.theme.ResolvedKeyVisual
 import com.codepotro.borno.theme.ThemeColorUtils
 
 /**
@@ -155,6 +159,8 @@ private fun EmojiBottomKey(
     verticalPadding: Dp,
     showShadow: Boolean,
     colorScheme: KeyboardColorScheme,
+    borderColor: Color = Color.Transparent,
+    borderWidth: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     var isPressed by remember { mutableStateOf(false) }
@@ -182,6 +188,11 @@ private fun EmojiBottomKey(
             )
             .clip(keyShape)
             .background(activeBg)
+            .then(
+                if (borderWidth > 0.dp && borderColor.alpha > 0.01f) {
+                    Modifier.border(width = borderWidth, color = borderColor, shape = keyShape)
+                } else Modifier
+            )
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -273,18 +284,33 @@ fun EmojiPanelView(
         }
 
         // 2. Bottom Action Bar: [ABC], [Spacebar], [Delete] following keyboard key colors and shapes
-        val actionKeyBg = colorScheme.actionKeyBackground
-        val actionKeyFg = ThemeColorUtils.ensureContrast(
-            foreground = colorScheme.actionKeyForeground,
-            background = actionKeyBg,
-            minContrast = 4.0f
-        )
-        val flatDeleteFg = ThemeColorUtils.ensureContrast(
-            foreground = colorScheme.keyForeground,
-            background = colorScheme.containerBackground,
-            minContrast = 4.0f
-        )
-        val deleteFg = if (showKeyBorders) actionKeyFg else flatDeleteFg
+        val abcVisual = remember(colorScheme, showKeyBorders) {
+            colorScheme.resolveKeycapVisual(
+                key = KeyDef(label = "ABC", type = KeyType.SYMBOLS),
+                showKeyBorders = showKeyBorders
+            )
+        }
+        val spaceVisual = remember(colorScheme, showKeyBorders) {
+            colorScheme.resolveKeycapVisual(
+                key = KeyDef(label = " ", type = KeyType.SPACE),
+                showKeyBorders = showKeyBorders
+            )
+        }
+        val deleteVisual = remember(colorScheme, showKeyBorders) {
+            colorScheme.resolveKeycapVisual(
+                key = KeyDef(label = "", type = KeyType.DELETE),
+                showKeyBorders = showKeyBorders
+            )
+        }
+
+        fun resolveBottomKeyShape(visual: ResolvedKeyVisual): RoundedCornerShape = when {
+            visual.isPill -> RoundedCornerShape(percent = 50)
+            visual.cornerRadiusDp != null -> RoundedCornerShape(visual.cornerRadiusDp!!)
+            else -> RoundedCornerShape(8.dp)
+        }
+
+        val abcFg = abcVisual.foregroundColor
+        val deleteFg = deleteVisual.foregroundColor
 
         Row(
             modifier = Modifier
@@ -294,45 +320,51 @@ fun EmojiPanelView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // "ABC" return key (left)
-            val abcShape = RoundedCornerShape(percent = 50)
+            val abcShape = resolveBottomKeyShape(abcVisual)
             EmojiBottomKey(
                 onClick = onClose,
-                baseBackground = actionKeyBg,
+                baseBackground = abcVisual.backgroundColor,
                 keyShape = abcShape,
                 verticalPadding = if (showKeyBorders) 3.dp else 6.dp,
                 showShadow = showKeyBorders,
                 colorScheme = colorScheme,
+                borderColor = abcVisual.strokeColor,
+                borderWidth = abcVisual.strokeWidthDp,
                 modifier = Modifier.width(64.dp)
             ) {
                 Text(
                     text = "ABC",
-                    color = actionKeyFg,
+                    color = abcFg,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
             // Spacebar keycap (center)
-            val spaceShape = if (showKeyBorders) RoundedCornerShape(8.dp) else RoundedCornerShape(percent = 50)
+            val spaceShape = resolveBottomKeyShape(spaceVisual)
             EmojiBottomKey(
                 onClick = onSpace,
-                baseBackground = colorScheme.keyBackground,
+                baseBackground = spaceVisual.backgroundColor,
                 keyShape = spaceShape,
                 verticalPadding = if (showKeyBorders) 3.dp else 6.dp,
                 showShadow = showKeyBorders,
                 colorScheme = colorScheme,
+                borderColor = spaceVisual.strokeColor,
+                borderWidth = spaceVisual.strokeWidthDp,
                 modifier = Modifier.weight(1f)
             ) {}
 
             // Delete / Backspace keycap (right)
-            val deleteShape = RoundedCornerShape(8.dp)
+            val deleteShape = resolveBottomKeyShape(deleteVisual)
             EmojiBottomKey(
                 onClick = onDelete,
-                baseBackground = if (showKeyBorders) actionKeyBg else colorScheme.containerBackground,
+                baseBackground = deleteVisual.backgroundColor,
                 keyShape = deleteShape,
                 verticalPadding = 3.dp,
                 showShadow = showKeyBorders,
                 colorScheme = colorScheme,
+                borderColor = deleteVisual.strokeColor,
+                borderWidth = deleteVisual.strokeWidthDp,
                 modifier = Modifier.width(64.dp)
             ) {
                 Icon(
