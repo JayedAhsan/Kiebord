@@ -271,11 +271,7 @@ fun SuggestionStripView(
                             ) {
                                 Text(
                                     text = candidate.text,
-                                    color = when {
-                                        isPrimary -> primaryTextColor
-                                        isRaw -> colorScheme.effectiveToolbarForeground.copy(alpha = 0.88f)
-                                        else -> colorScheme.effectiveToolbarForeground.copy(alpha = 0.72f)
-                                    },
+                                    color = if (isPrimary) primaryTextColor else colorScheme.effectiveToolbarForeground,
                                     fontSize = if (isPrimary) primaryFontSize else secondaryFontSize,
                                     fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal,
                                     fontFamily = fontFamily,
@@ -335,11 +331,7 @@ fun SuggestionStripView(
                             ) {
                                 Text(
                                     text = candidate.text,
-                                    color = when {
-                                        isPrimary -> primaryTextColor
-                                        isRaw -> colorScheme.effectiveToolbarForeground.copy(alpha = 0.88f)
-                                        else -> colorScheme.effectiveToolbarForeground.copy(alpha = 0.72f)
-                                    },
+                                    color = if (isPrimary) primaryTextColor else colorScheme.effectiveToolbarForeground,
                                     fontSize = if (isPrimary) primaryFontSize else secondaryFontSize,
                                     fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal,
                                     fontFamily = fontFamily,
