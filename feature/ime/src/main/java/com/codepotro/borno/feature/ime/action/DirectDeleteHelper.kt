@@ -70,7 +70,7 @@ object DirectDeleteHelper {
         }
         val deleteLen = if (!textBefore.isNullOrEmpty()) deleteLengthProvider(textBefore) else 1
 
-        if (isPasswordField || isNumberLayout || textBefore.isNullOrEmpty()) {
+        if (textBefore.isNullOrEmpty()) {
             val sent = sendKeyCodeDel(ic)
             if (!sent) {
                 return if (ic.deleteSurroundingText(deleteLen, 0)) deleteLen else 0
@@ -87,7 +87,7 @@ object DirectDeleteHelper {
         if (deleted) {
             return deleteLen
         }
-        if (isDirectCommit) {
+        if (isDirectCommit || isPasswordField || isNumberLayout) {
             sendKeyCodeDel(ic)
             return 1
         }

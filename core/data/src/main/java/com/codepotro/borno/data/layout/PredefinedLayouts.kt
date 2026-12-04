@@ -1155,7 +1155,7 @@ object PredefinedLayouts {
                     KeyDef("4", widthWeight = 1.0f),
                     KeyDef("5", widthWeight = 1.0f),
                     KeyDef("6", widthWeight = 1.0f),
-                    KeyDef(".", widthWeight = 1.0f, moreKeys = listOf(","))
+                    KeyDef(",", widthWeight = 1.0f, moreKeys = listOf("."))
                 )
             ),
             KeyRow(
@@ -1168,8 +1168,8 @@ object PredefinedLayouts {
             ),
             KeyRow(
                 listOf(
-                    KeyDef("* #", type = KeyType.SYMBOLS, widthWeight = 1.0f, moreKeys = listOf("*", "#", "(", ")")),
-                    KeyDef("0", widthWeight = 1.0f, moreKeys = listOf("+"), flickUp = "+"),
+                    KeyDef(".", widthWeight = 1.0f, moreKeys = listOf(",")),
+                    KeyDef("0", widthWeight = 1.0f),
                     KeyDef("", commitText = " ", type = KeyType.SPACE, icon = "space", widthWeight = 1.0f),
                     KeyDef(type = KeyType.ACTION, icon = "enter", widthWeight = 1.0f)
                 )
