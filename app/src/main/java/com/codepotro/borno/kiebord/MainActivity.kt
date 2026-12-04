@@ -654,6 +654,30 @@ fun KiebordSettingsApp(
                             onUpdateSelectiveDeleteMode = { mode ->
                                 scope.launch { preferencesRepo.updateSelectiveDeleteMode(mode) }
                             },
+                            onUpdateHardwareKeyboardEnabled = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareKeyboardEnabled(enabled) }
+                            },
+                            onUpdateHardwareShowToolbar = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareShowToolbar(enabled) }
+                            },
+                            onUpdateHardwareShowOnScreenKeyboard = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareShowOnScreenKeyboard(enabled) }
+                            },
+                            onUpdateHardwareLayoutSwitchShortcut = { shortcut ->
+                                scope.launch { preferencesRepo.updateHardwareLayoutSwitchShortcut(shortcut) }
+                            },
+                            onUpdateHardwareBanglaDigits = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareBanglaDigits(enabled) }
+                            },
+                            onUpdateHardwareEnglishCompose = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareEnglishCompose(enabled) }
+                            },
+                            onUpdateHardwareCandidateSelection = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareCandidateSelection(enabled) }
+                            },
+                            onUpdateHardwareDoubleSpacePeriod = { enabled ->
+                                scope.launch { preferencesRepo.updateHardwareDoubleSpacePeriod(enabled) }
+                            },
                             onBack = navigateBack
                         )
                     }

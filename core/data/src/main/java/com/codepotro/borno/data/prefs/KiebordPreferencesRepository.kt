@@ -107,6 +107,15 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
         val FLOATING_OFFSET_Y_PORTRAIT = floatPreferencesKey("pref_floating_offset_y_portrait")
         val FLOATING_OFFSET_X_LANDSCAPE = floatPreferencesKey("pref_floating_offset_x_landscape")
         val FLOATING_OFFSET_Y_LANDSCAPE = floatPreferencesKey("pref_floating_offset_y_landscape")
+
+        val HARDWARE_KEYBOARD_ENABLED = booleanPreferencesKey("pref_hardware_keyboard_enabled")
+        val HARDWARE_SHOW_TOOLBAR = booleanPreferencesKey("pref_hardware_show_toolbar")
+        val HARDWARE_SHOW_ON_SCREEN_KEYBOARD = booleanPreferencesKey("pref_hardware_show_on_screen_keyboard")
+        val HARDWARE_LAYOUT_SWITCH_SHORTCUT = stringPreferencesKey("pref_hardware_layout_switch_shortcut")
+        val HARDWARE_BANGLA_DIGITS = booleanPreferencesKey("pref_hardware_bangla_digits")
+        val HARDWARE_ENGLISH_COMPOSE = booleanPreferencesKey("pref_hardware_english_compose")
+        val HARDWARE_CANDIDATE_SELECTION = booleanPreferencesKey("pref_hardware_candidate_selection")
+        val HARDWARE_DOUBLE_SPACE_PERIOD = booleanPreferencesKey("pref_hardware_double_space_period")
     }
 
     val preferencesFlow: Flow<KiebordPreferences> = context.kiebordDataStore.data
@@ -240,6 +249,14 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
                     }
                     overrides
                 },
+                hardwareKeyboardEnabled = prefs[PreferencesKeys.HARDWARE_KEYBOARD_ENABLED] ?: true,
+                hardwareShowToolbar = prefs[PreferencesKeys.HARDWARE_SHOW_TOOLBAR] ?: true,
+                hardwareShowOnScreenKeyboard = prefs[PreferencesKeys.HARDWARE_SHOW_ON_SCREEN_KEYBOARD] ?: false,
+                hardwareLayoutSwitchShortcut = prefs[PreferencesKeys.HARDWARE_LAYOUT_SWITCH_SHORTCUT] ?: KiebordPreferences.HW_SHORTCUT_CTRL_SPACE,
+                hardwareBanglaDigits = prefs[PreferencesKeys.HARDWARE_BANGLA_DIGITS] ?: true,
+                hardwareEnglishCompose = prefs[PreferencesKeys.HARDWARE_ENGLISH_COMPOSE] ?: true,
+                hardwareCandidateSelection = prefs[PreferencesKeys.HARDWARE_CANDIDATE_SELECTION] ?: true,
+                hardwareDoubleSpacePeriod = prefs[PreferencesKeys.HARDWARE_DOUBLE_SPACE_PERIOD] ?: true,
                 setupCompleted = (prefs[PreferencesKeys.SETUP_COMPLETED] ?: false).also { isCompleted ->
                     if (isCompleted && !fastCache.getBoolean("setup_completed", false)) {
                         fastCache.edit().putBoolean("setup_completed", true).apply()
@@ -693,6 +710,39 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
     suspend fun setLayoutExtraRowEnabled(layoutId: String, rowId: String, enabled: Boolean) {
         val key = booleanPreferencesKey("pref_extra_row_${layoutId}_${rowId}")
         context.kiebordDataStore.edit { it[key] = enabled }
+    }
+
+    // Physical / Hardware Keyboard mutators
+    suspend fun updateHardwareKeyboardEnabled(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_KEYBOARD_ENABLED] = enabled }
+    }
+
+    suspend fun updateHardwareShowToolbar(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_SHOW_TOOLBAR] = enabled }
+    }
+
+    suspend fun updateHardwareShowOnScreenKeyboard(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_SHOW_ON_SCREEN_KEYBOARD] = enabled }
+    }
+
+    suspend fun updateHardwareLayoutSwitchShortcut(shortcut: String) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_LAYOUT_SWITCH_SHORTCUT] = shortcut }
+    }
+
+    suspend fun updateHardwareBanglaDigits(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_BANGLA_DIGITS] = enabled }
+    }
+
+    suspend fun updateHardwareEnglishCompose(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_ENGLISH_COMPOSE] = enabled }
+    }
+
+    suspend fun updateHardwareCandidateSelection(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_CANDIDATE_SELECTION] = enabled }
+    }
+
+    suspend fun updateHardwareDoubleSpacePeriod(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.HARDWARE_DOUBLE_SPACE_PERIOD] = enabled }
     }
 
     // Reset

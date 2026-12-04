@@ -92,6 +92,16 @@ data class KiebordPreferences(
     // Layout-specific dynamic extra row overrides ("${layoutId}_${rowId}" -> Boolean)
     val extraRowOverrides: Map<String, Boolean> = emptyMap(),
 
+    // Physical / Hardware Keyboard
+    val hardwareKeyboardEnabled: Boolean = true,
+    val hardwareShowToolbar: Boolean = true,
+    val hardwareShowOnScreenKeyboard: Boolean = false,
+    val hardwareLayoutSwitchShortcut: String = HW_SHORTCUT_CTRL_SPACE,
+    val hardwareBanglaDigits: Boolean = true,
+    val hardwareEnglishCompose: Boolean = true,
+    val hardwareCandidateSelection: Boolean = true,
+    val hardwareDoubleSpacePeriod: Boolean = true,
+
     // Onboarding / Setup status
     val setupCompleted: Boolean = false
 ) {
@@ -154,5 +164,10 @@ data class KiebordPreferences(
         const val LAYOUT_BN_NATIONAL = "bn_national"
         const val LAYOUT_BN_EASY = "bn_easy"
         const val LAYOUT_AR_ARABIC = "ar_arabic"
+
+        const val HW_SHORTCUT_CTRL_SPACE = "ctrl_space"
+        const val HW_SHORTCUT_SHIFT_SPACE = "shift_space"
+        const val HW_SHORTCUT_ALT_SHIFT = "alt_shift"
+        const val HW_SHORTCUT_META_SPACE = "meta_space"
     }
 }

@@ -77,5 +77,22 @@ class HardwareKeyboardDetector(
                 false
             }
         }
+
+        fun getConnectedKeyboardName(context: Context): String? {
+            return try {
+                for (id in InputDevice.getDeviceIds()) {
+                    val device = InputDevice.getDevice(id) ?: continue
+                    if (!device.isVirtual &&
+                        (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+                        device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                    ) {
+                        return device.name?.takeIf { it.isNotBlank() } ?: "Physical Keyboard"
+                    }
+                }
+                if (detect(context)) "Physical Keyboard" else null
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 }
