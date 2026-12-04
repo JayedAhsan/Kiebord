@@ -1,4 +1,4 @@
-﻿package com.codepotro.borno.theme
+package com.codepotro.borno.theme
 
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
@@ -436,7 +436,8 @@ object ThemeColorUtils {
                 background = enterColor,
                 foreground = enterColorIcon.ifBlank { "#ffffffff" },
                 shadow = shadow,
-                isPill = true
+                cornerRadiusDp = cornerRadius,
+                isPill = if (cornerRadius == null) true else null
             ),
             spaceKey = if (spaceColor.isNotBlank() && spaceColor != keyColor) {
                 KeycapStyleSpec(
