@@ -123,10 +123,10 @@ class KiebordPreferencesTest {
     @Test
     fun testLongPressPrimaryShortcutsSecondaryDefaultAndMutation() {
         val prefs = KiebordPreferences()
-        assertEquals(false, prefs.longPressPrimaryShortcutsSecondary)
+        assertEquals(true, prefs.longPressPrimaryShortcutsSecondary)
 
-        val secondaryPrefs = prefs.copy(longPressPrimaryShortcutsSecondary = true)
-        assertEquals(true, secondaryPrefs.longPressPrimaryShortcutsSecondary)
+        val primaryPrefs = prefs.copy(longPressPrimaryShortcutsSecondary = false)
+        assertEquals(false, primaryPrefs.longPressPrimaryShortcutsSecondary)
     }
 
     @Test

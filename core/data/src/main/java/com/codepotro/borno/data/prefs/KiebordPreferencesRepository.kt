@@ -143,7 +143,7 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
                 soundVolume = prefs[PreferencesKeys.SOUND_VOLUME] ?: 100,
                 longPressDelayMs = prefs[PreferencesKeys.LONG_PRESS_DELAY_MS] ?: 300,
                 longPressPrimaryShortcutsEnabled = prefs[PreferencesKeys.LONG_PRESS_PRIMARY_SHORTCUTS_ENABLED] ?: true,
-                longPressPrimaryShortcutsSecondary = prefs[PreferencesKeys.LONG_PRESS_PRIMARY_SHORTCUTS_SECONDARY] ?: false,
+                longPressPrimaryShortcutsSecondary = prefs[PreferencesKeys.LONG_PRESS_PRIMARY_SHORTCUTS_SECONDARY] ?: true,
                 cursorTrackpadEnabled = prefs[PreferencesKeys.CURSOR_TRACKPAD_ENABLED] ?: true,
                 spacebarSwipeMode = prefs[PreferencesKeys.SPACEBAR_SWIPE_MODE] ?: KiebordPreferences.SPACEBAR_MODE_SWIPE_LAYOUT_HOLD_CURSOR,
                 oneHandedMode = prefs[PreferencesKeys.ONE_HANDED_MODE] ?: KiebordPreferences.ONE_HANDED_OFF,

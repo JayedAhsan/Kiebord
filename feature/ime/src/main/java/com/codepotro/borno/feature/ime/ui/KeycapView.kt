@@ -136,7 +136,7 @@ fun KeycapView(
     gestureTypingEnabled: Boolean = true,
     longPressDelayMs: Long = 300L,
     longPressPrimaryShortcutsEnabled: Boolean = true,
-    longPressPrimaryShortcutsSecondary: Boolean = false
+    longPressPrimaryShortcutsSecondary: Boolean = true
 ) {
     val colorScheme = KiebordTheme.colorScheme
     val density = LocalDensity.current

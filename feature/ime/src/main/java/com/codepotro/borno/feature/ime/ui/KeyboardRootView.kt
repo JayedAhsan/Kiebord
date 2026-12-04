@@ -231,7 +231,7 @@ fun KeyboardRootView(
     showGestureTrail: Boolean = true,
     longPressDelayMs: Long = 300L,
     longPressPrimaryShortcutsEnabled: Boolean = true,
-    longPressPrimaryShortcutsSecondary: Boolean = false,
+    longPressPrimaryShortcutsSecondary: Boolean = true,
     cursorTrackpadEnabled: Boolean = true,
     inputSessionId: Int = 0,
     actionKeyVisual: ActionKeyVisual = ActionKeyVisual.DefaultEnter,
