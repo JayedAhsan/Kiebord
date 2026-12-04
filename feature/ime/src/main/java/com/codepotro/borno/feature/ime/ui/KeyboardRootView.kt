@@ -151,6 +151,34 @@ sealed class UndoRedoPillState {
     data class CanRedo(val text: String, val isPaste: Boolean = false, val isBatchDelete: Boolean = false) : UndoRedoPillState()
 }
 
+fun resolveEffectiveKey(
+    key: KeyDef,
+    displayLayout: KeyboardLayoutDef,
+    isBottomRow: Boolean,
+    isEmailField: Boolean,
+    showEmojiKey: Boolean
+): KeyDef {
+    return when {
+        key.type == KeyType.SPACE && key.label.isBlank() -> {
+            if (displayLayout.id == PredefinedLayouts.NumberPadPassword.id || key.label.isEmpty()) {
+                if (key.label.isEmpty()) key else key.copy(label = "", commitText = key.commitText ?: " ")
+            } else {
+                val spaceLabel = if (displayLayout.isSymbolsLayout()) {
+                    "Space"
+                } else {
+                    displayLayout.displayName ?: PredefinedLayouts.displayName(displayLayout.id)
+                }
+                key.copy(label = spaceLabel)
+            }
+        }
+        key.type == KeyType.SWITCH_LANGUAGE && showEmojiKey -> key.copy(type = KeyType.EMOJI, icon = "emoji")
+        isEmailField && isBottomRow && key.label == "," && !displayLayout.isSymbolsLayout() -> {
+            key.copy(label = "@", commitText = "@", shiftedCommitText = "@", shiftedLabel = "@")
+        }
+        else -> key
+    }
+}
+
 @Composable
 fun KeyboardRootView(
     layout: KeyboardLayoutDef,
@@ -1727,20 +1755,13 @@ fun KeyboardRootView(
                                                     if (dist < minDistance) {
                                                         minDistance = dist
                                                         val rawKey = row.keys[c]
-                                                        closestKey = if (rawKey.type == KeyType.SPACE && rawKey.label.isBlank()) {
-                                                            val spaceLabel = if (displayLayout.isSymbolsLayout()) {
-                                                                "Space"
-                                                            } else {
-                                                                displayLayout.displayName ?: PredefinedLayouts.displayName(displayLayout.id)
-                                                            }
-                                                            rawKey.copy(label = spaceLabel)
-                                                        } else if (rawKey.type == KeyType.SWITCH_LANGUAGE && showEmojiKey) {
-                                                            rawKey.copy(type = KeyType.EMOJI, icon = "emoji")
-                                                        } else if (isEmailField && r == keyboardRows.lastIndex && rawKey.label == "," && !displayLayout.isSymbolsLayout()) {
-                                                            rawKey.copy(label = "@", commitText = "@", shiftedCommitText = "@", shiftedLabel = "@")
-                                                        } else {
-                                                            rawKey
-                                                        }
+                                                        closestKey = resolveEffectiveKey(
+                                                            key = rawKey,
+                                                            displayLayout = displayLayout,
+                                                            isBottomRow = r == keyboardRows.lastIndex,
+                                                            isEmailField = isEmailField,
+                                                            showEmojiKey = showEmojiKey
+                                                        )
                                                     }
                                                 }
                                             }
@@ -2028,20 +2049,13 @@ fun KeyboardRootView(
                         }
 
                         row.keys.forEachIndexed { keyIndex, key ->
-                            val effectiveKey = if (key.type == KeyType.SPACE && key.label.isBlank()) {
-                                val spaceLabel = if (displayLayout.isSymbolsLayout()) {
-                                    "Space"
-                                } else {
-                                    displayLayout.displayName ?: PredefinedLayouts.displayName(displayLayout.id)
-                                }
-                                key.copy(label = spaceLabel)
-                            } else if (key.type == KeyType.SWITCH_LANGUAGE && showEmojiKey) {
-                                key.copy(type = KeyType.EMOJI, icon = "emoji")
-                            } else if (isEmailField && isBottomRow && key.label == "," && !displayLayout.isSymbolsLayout()) {
-                                key.copy(label = "@", commitText = "@", shiftedCommitText = "@", shiftedLabel = "@")
-                            } else {
-                                key
-                            }
+                            val effectiveKey = resolveEffectiveKey(
+                                key = key,
+                                displayLayout = displayLayout,
+                                isBottomRow = isBottomRow,
+                                isEmailField = isEmailField,
+                                showEmojiKey = showEmojiKey
+                            )
 
                             val cellShiftState = if (isTopNumberRow) ShiftState.UNSHIFTED else effectiveShiftState
 
@@ -2205,20 +2219,13 @@ fun KeyboardRootView(
                                                 )
                                                 if (rect.contains(currentFingerInRoot)) {
                                                     val rawKey = row.keys[c]
-                                                    val effectiveKey = if (rawKey.type == KeyType.SPACE && rawKey.label.isBlank()) {
-                                                        val spaceLabel = if (displayLayout.isSymbolsLayout()) {
-                                                            "Space"
-                                                        } else {
-                                                            displayLayout.displayName ?: PredefinedLayouts.displayName(displayLayout.id)
-                                                        }
-                                                        rawKey.copy(label = spaceLabel)
-                                                    } else if (rawKey.type == KeyType.SWITCH_LANGUAGE && showEmojiKey) {
-                                                        rawKey.copy(type = KeyType.EMOJI, icon = "emoji")
-                                                    } else if (isEmailField && r == keyboardRows.lastIndex && rawKey.label == "," && !displayLayout.isSymbolsLayout()) {
-                                                        rawKey.copy(label = "@", commitText = "@", shiftedCommitText = "@", shiftedLabel = "@")
-                                                    } else {
-                                                        rawKey
-                                                    }
+                                                    val effectiveKey = resolveEffectiveKey(
+                                                        key = rawKey,
+                                                        displayLayout = displayLayout,
+                                                        isBottomRow = r == keyboardRows.lastIndex,
+                                                        isEmailField = isEmailField,
+                                                        showEmojiKey = showEmojiKey
+                                                    )
                                                     hoveredKey = effectiveKey
                                                     hoveredBounds = rect
                                                     break

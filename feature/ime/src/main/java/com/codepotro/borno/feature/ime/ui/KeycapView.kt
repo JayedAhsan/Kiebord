@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -140,6 +141,7 @@ fun KeycapView(
 ) {
     val colorScheme = KiebordTheme.colorScheme
     val density = LocalDensity.current
+    val viewConfiguration = LocalViewConfiguration.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     // Capped scale factor for font, icons, and horizontal spacing:
@@ -263,6 +265,7 @@ fun KeycapView(
                             var isFastDeleteArmed = false
                             val fastDeleteThresholdPx = with(density) { 56.dp.toPx() }
                             val fastDeleteCancelThresholdPx = with(density) { 20.dp.toPx() }
+                            val deleteSwipeThresholdPx = maxOf(viewConfiguration.touchSlop, with(density) { 16.dp.toPx() })
                             var gestureEnded = false
                             var lastTrackpadX = 0f
                             var lastTrackpadEventX = 0f
@@ -271,6 +274,7 @@ fun KeycapView(
                             val trackpadBaseStepPx = with(density) { 15.dp.toPx() }
 
                             val isSlidingInitiator = initialKey.slidingInput || initialKey.type == KeyType.SHIFT || isSymbolsToggleKey
+                            val hasDirectMoreKeysOnSymbolToggle = isSymbolsToggleKey && initialKey.moreKeys.isNotEmpty()
 
                             val spacebarDwellJob = if (initialKey.type == KeyType.SPACE) {
                                 launch {
@@ -282,7 +286,7 @@ fun KeycapView(
 
                             var isLongPressTriggered = false
                             var isDeleteLongPressActive = false
-                            val longPressJob = if (isSlidingInitiator || isSymbolsToggleKey) null else launch {
+                            val longPressJob = if ((isSlidingInitiator || isSymbolsToggleKey) && !hasDirectMoreKeysOnSymbolToggle) null else launch {
                                 val delayDuration = if (initialKey.type == KeyType.DELETE) {
                                     currentLongPressDelay.value.coerceIn(250L, 400L)
                                 } else {
@@ -336,7 +340,7 @@ fun KeycapView(
                                     change.consume()
                                     currentOnFastDelete.value()
                                 } else if (isDeleteSwipeActive) {
-                                    if (delta.x < -18f) {
+                                    if (delta.x < -deleteSwipeThresholdPx) {
                                         currentOnDeleteSwipeEnd.value()
                                     } else {
                                         currentOnDeleteSwipeCancel.value()
@@ -397,7 +401,7 @@ fun KeycapView(
                                 }
 
                                 if (!isFastDeleteArmed && !isDeleteLongPressActive && currentSelectiveDeleteEnabled.value) {
-                                    if (delta.x < -14f) {
+                                    if (delta.x < -deleteSwipeThresholdPx) {
                                         if (!isDeleteSwipeActive) {
                                             isDeleteSwipeActive = true
                                             longPressJob?.cancel()
@@ -796,15 +800,18 @@ fun KeycapView(
                 )
             }
             KeyType.SPACE -> {
-                Text(
-                    text = key.displayLabel(shiftState).ifEmpty { "English" },
-                    color = foregroundColor,
-                    fontSize = (15.5f * fontScaleFactor).coerceAtLeast(8f).sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = KiebordTheme.fontFamily,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
+                val spaceLabel = if (key.label.isEmpty()) "" else key.displayLabel(shiftState).ifBlank { "English" }
+                if (spaceLabel.isNotEmpty()) {
+                    Text(
+                        text = spaceLabel,
+                        color = foregroundColor,
+                        fontSize = (15.5f * fontScaleFactor).coerceAtLeast(8f).sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = KiebordTheme.fontFamily,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
             }
             else -> {
                 val isBangla = isBanglaText(displaySymbolLabel)

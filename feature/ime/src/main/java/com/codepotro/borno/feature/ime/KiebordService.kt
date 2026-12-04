@@ -72,6 +72,7 @@ import com.codepotro.borno.feature.ime.action.AutoSpaceUtils
 import com.codepotro.borno.feature.ime.action.ActionKeyVisual
 import com.codepotro.borno.feature.ime.action.CapsModeUtils
 import com.codepotro.borno.feature.ime.action.ComposingWordUtils
+import com.codepotro.borno.feature.ime.action.DirectDeleteHelper
 import com.codepotro.borno.feature.ime.action.InputModeResolver
 import com.codepotro.borno.feature.ime.action.SymbolModeAutoReturnState
 import com.codepotro.borno.feature.ime.ui.KeyboardRootView
@@ -286,6 +287,7 @@ class KiebordService : InputMethodService() {
     private var shiftState by mutableStateOf(ShiftState.UNSHIFTED)
     private var lastShiftTapTime: Long = 0L
     private var isSymbolsMode by mutableStateOf(false)
+    private var returnNumberLayout: KeyboardLayoutDef? = null
     private val symbolModeAutoReturn = SymbolModeAutoReturnState()
     private var colorScheme by mutableStateOf(KeyboardColorScheme.DefaultDark)
     private var navBarInsetBottomPx by mutableIntStateOf(0)
@@ -893,8 +895,12 @@ class KiebordService : InputMethodService() {
                     onDeleteSwipeEnd = ::handleDeleteSwipeEnd,
                     onDeleteSwipeCancel = ::handleDeleteSwipeCancel,
                     onDeleteLongPressEnd = ::handleDeleteLongPressEnd,
-                    fastDeleteEnabled = preferencesState.fastDeleteEnabled,
-                    selectiveDeleteEnabled = preferencesState.selectiveDeleteEnabled,
+                    fastDeleteEnabled = preferencesState.fastDeleteEnabled &&
+                        !InputModeResolver.isPasswordField(currentEditorInfoState) &&
+                        !PredefinedLayouts.isNumberLayout(activeLayout.id),
+                    selectiveDeleteEnabled = preferencesState.selectiveDeleteEnabled &&
+                        !InputModeResolver.isPasswordField(currentEditorInfoState) &&
+                        !PredefinedLayouts.isNumberLayout(activeLayout.id),
                     spacebarSwipeMode = preferencesState.spacebarSwipeMode,
                     onFastDelete = ::handleFastDelete,
                     enabledLayoutIds = preferencesState.enabledLayoutIds.toList().filter { id ->
@@ -1045,6 +1051,7 @@ class KiebordService : InputMethodService() {
             updateBornoEasyStateFromText(before)
         }
         isSymbolsMode = false
+        returnNumberLayout = null
         symbolModeAutoReturn.reset()
         if (!restarting) {
             shiftState = ShiftState.UNSHIFTED
@@ -1490,6 +1497,14 @@ class KiebordService : InputMethodService() {
         if (!isSymbolsMode) return
         isSymbolsMode = false
         symbolModeAutoReturn.onExitSymbolsMode()
+        val targetNumberLayout = returnNumberLayout
+        returnNumberLayout = null
+        if (targetNumberLayout != null) {
+            activeLayout = targetNumberLayout
+            shiftState = ShiftState.UNSHIFTED
+            activeSuggestions = emptyList()
+            return
+        }
         activeLayout = primaryAlphaLayout
         updateAutoCapitalizationState()
         val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
@@ -1502,6 +1517,7 @@ class KiebordService : InputMethodService() {
 
     fun switchToLayout(layoutId: String) {
         finishComposing()
+        returnNumberLayout = null
         isBornoEasyKarMode = false
         bornoEasyTypedCluster = ""
         shiftState = ShiftState.UNSHIFTED
@@ -2144,18 +2160,13 @@ class KiebordService : InputMethodService() {
                 if (isDirect) {
                     composingBuffer.clear()
                     try {
-                        if (editorInfo?.inputType == InputType.TYPE_NULL) {
-                            sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
-                        } else {
-                            ic.beginBatchEdit()
-                            val textBefore = ic.getTextBeforeCursor(16, 0)
-                            val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
-                            val deleted = ic.deleteSurroundingText(deleteLen, 0)
-                            ic.endBatchEdit()
-                            if (!deleted) {
-                                sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
-                            }
-                        }
+                        DirectDeleteHelper.deleteBeforeCursor(
+                            ic = ic,
+                            editorInfo = editorInfo,
+                            isPasswordField = isPass,
+                            isNumberLayout = PredefinedLayouts.isNumberLayout(activeLayout.id),
+                            isDirectCommit = true
+                        )
                     } catch (_: Exception) {
                         try {
                             sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
@@ -2423,9 +2434,14 @@ class KiebordService : InputMethodService() {
             KeyType.SYMBOLS -> {
                 finishComposing()
                 when (key.label) {
-                    "?123", "?১২৩" -> {
+                    "?123", "?১২৩", "*#", "* #" -> {
                         if (!isSymbolsMode) {
-                            primaryAlphaLayout = activeLayout
+                            if (PredefinedLayouts.isNumberLayout(activeLayout.id)) {
+                                returnNumberLayout = activeLayout
+                            } else {
+                                returnNumberLayout = null
+                                primaryAlphaLayout = activeLayout
+                            }
                             isSymbolsMode = true
                             symbolModeAutoReturn.onEnterSymbolsMode()
                         }
@@ -2441,24 +2457,25 @@ class KiebordService : InputMethodService() {
                     "ABC" -> {
                         isSymbolsMode = false
                         symbolModeAutoReturn.onExitSymbolsMode()
-                        activeLayout = primaryAlphaLayout
-                        updateAutoCapitalizationState()
-                    }
-                    "*#" -> {
-                        if (!isSymbolsMode) {
-                            primaryAlphaLayout = activeLayout
-                            isSymbolsMode = true
-                            symbolModeAutoReturn.onEnterSymbolsMode()
+                        val targetNumberLayout = returnNumberLayout
+                        returnNumberLayout = null
+                        if (targetNumberLayout != null) {
+                            activeLayout = targetNumberLayout
+                            shiftState = ShiftState.UNSHIFTED
+                        } else {
+                            activeLayout = primaryAlphaLayout
+                            updateAutoCapitalizationState()
                         }
-                        activeLayout = PredefinedLayouts.resolveSymbolsLayout(primaryAlphaLayout)
                     }
                     else -> {
                         if (isSymbolsMode || PredefinedLayouts.isNumberLayout(activeLayout.id)) {
                             isSymbolsMode = false
+                            returnNumberLayout = null
                             symbolModeAutoReturn.onExitSymbolsMode()
                             activeLayout = primaryAlphaLayout
                             updateAutoCapitalizationState()
                         } else {
+                            returnNumberLayout = null
                             primaryAlphaLayout = activeLayout
                             isSymbolsMode = true
                             symbolModeAutoReturn.onEnterSymbolsMode()
@@ -2466,7 +2483,7 @@ class KiebordService : InputMethodService() {
                         }
                     }
                 }
-                if (isSymbolsMode) {
+                if (isSymbolsMode || PredefinedLayouts.isNumberLayout(activeLayout.id)) {
                     activeSuggestions = emptyList()
                 } else {
                     serviceScope.launch {
@@ -2571,6 +2588,10 @@ class KiebordService : InputMethodService() {
 
     private fun handleDeleteSwipeMove(deltaX: Float) {
         val ic = currentInputConnection ?: return
+        val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
+        if (InputModeResolver.isPasswordField(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)) {
+            return
+        }
         if (!isSwipeDeleting) {
             isSwipeDeleting = true
             finishComposing()
@@ -2657,6 +2678,10 @@ class KiebordService : InputMethodService() {
     }
     private fun handleFastDelete() {
         val ic = currentInputConnection ?: return
+        val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
+        if (InputModeResolver.isPasswordField(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)) {
+            return
+        }
         finishComposing()
 
         val textBefore = ic.getTextBeforeCursor(6144, 0)?.toString() ?: ""
@@ -2687,6 +2712,7 @@ class KiebordService : InputMethodService() {
         val ic = currentInputConnection ?: return
 
         val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
+        var shouldPerformDirectDelete = false
         ic.beginBatchEdit()
         try {
             if (!isDeleteLongPressActive) {
@@ -2729,24 +2755,26 @@ class KiebordService : InputMethodService() {
                 return
             }
 
-            // 3. Direct, composing-free continuous deletion (no setComposingRegion / setComposingText / suggestions)
-            if (editorInfo?.inputType == InputType.TYPE_NULL) {
-                sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
-            } else {
-                val textBefore = ic.getTextBeforeCursor(16, 0)
-                val deleteLen = if (!textBefore.isNullOrEmpty()) EmojiSearchCatalog.getDeleteLengthBeforeCursor(textBefore) else 1
-                val deleted = ic.deleteSurroundingText(deleteLen, 0)
-                symbolModeAutoReturn.onDelete(isSymbolsMode && activeLayout.isSymbolsLayout())
-                if (deleted && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
-                    lastKnownSelStart = (lastKnownSelStart - deleteLen).coerceAtLeast(0)
-                    lastKnownSelEnd = lastKnownSelStart
-                }
-                if (!deleted && InputModeResolver.isDirectCommit(editorInfo)) {
-                    sendNavKeyEvent(ic, KeyEvent.KEYCODE_DEL, isSelecting = false)
-                }
-            }
+            shouldPerformDirectDelete = true
         } finally {
             ic.endBatchEdit()
+        }
+
+        if (shouldPerformDirectDelete) {
+            val isPass = InputModeResolver.isPasswordField(editorInfo)
+            val isNumLayout = PredefinedLayouts.isNumberLayout(activeLayout.id)
+            val deletedCount = DirectDeleteHelper.deleteBeforeCursor(
+                ic = ic,
+                editorInfo = editorInfo,
+                isPasswordField = isPass,
+                isNumberLayout = isNumLayout,
+                isDirectCommit = isPass || isNumLayout || InputModeResolver.isDirectCommit(editorInfo)
+            )
+            symbolModeAutoReturn.onDelete(isSymbolsMode && activeLayout.isSymbolsLayout())
+            if (deletedCount > 0 && lastKnownSelStart >= 0 && lastKnownSelStart == lastKnownSelEnd) {
+                lastKnownSelStart = (lastKnownSelStart - deletedCount).coerceAtLeast(0)
+                lastKnownSelEnd = lastKnownSelStart
+            }
         }
     }
 
@@ -4348,7 +4376,6 @@ class KiebordService : InputMethodService() {
         isSelecting: Boolean,
         isWord: Boolean = false
     ) {
-        val now = SystemClock.uptimeMillis()
         var meta = 0
         if (isSelecting) {
             meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
@@ -4356,7 +4383,6 @@ class KiebordService : InputMethodService() {
         if (isWord) {
             meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         }
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+        DirectDeleteHelper.sendVirtualKeyEvent(ic, keyCode, meta, SystemClock.uptimeMillis())
     }
 }

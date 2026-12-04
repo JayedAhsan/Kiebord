@@ -1146,37 +1146,33 @@ object PredefinedLayouts {
                 listOf(
                     KeyDef("1", widthWeight = 1.0f),
                     KeyDef("2", widthWeight = 1.0f),
-                    KeyDef("3", widthWeight = 1.0f)
-                ),
-                startPaddingWeight = 0.375f,
-                endPaddingWeight = 0.375f
+                    KeyDef("3", widthWeight = 1.0f),
+                    KeyDef("-", widthWeight = 1.0f, moreKeys = listOf("+"), flickUp = "+")
+                )
             ),
             KeyRow(
                 listOf(
                     KeyDef("4", widthWeight = 1.0f),
                     KeyDef("5", widthWeight = 1.0f),
-                    KeyDef("6", widthWeight = 1.0f)
-                ),
-                startPaddingWeight = 0.375f,
-                endPaddingWeight = 0.375f
+                    KeyDef("6", widthWeight = 1.0f),
+                    KeyDef(".", widthWeight = 1.0f, moreKeys = listOf(","))
+                )
             ),
             KeyRow(
                 listOf(
                     KeyDef("7", widthWeight = 1.0f),
                     KeyDef("8", widthWeight = 1.0f),
-                    KeyDef("9", widthWeight = 1.0f)
-                ),
-                startPaddingWeight = 0.375f,
-                endPaddingWeight = 0.375f
+                    KeyDef("9", widthWeight = 1.0f),
+                    KeyDef(type = KeyType.DELETE, icon = "backspace", widthWeight = 1.0f)
+                )
             ),
             KeyRow(
                 listOf(
-                    KeyDef(type = KeyType.DELETE, icon = "backspace", widthWeight = 1.0f),
+                    KeyDef("* #", type = KeyType.SYMBOLS, widthWeight = 1.0f, moreKeys = listOf("*", "#", "(", ")")),
                     KeyDef("0", widthWeight = 1.0f, moreKeys = listOf("+"), flickUp = "+"),
+                    KeyDef("", commitText = " ", type = KeyType.SPACE, icon = "space", widthWeight = 1.0f),
                     KeyDef(type = KeyType.ACTION, icon = "enter", widthWeight = 1.0f)
-                ),
-                startPaddingWeight = 0.375f,
-                endPaddingWeight = 0.375f
+                )
             )
         )
     )

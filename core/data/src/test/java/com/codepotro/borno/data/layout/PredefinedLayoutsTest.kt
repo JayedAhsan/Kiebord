@@ -884,18 +884,26 @@ class PredefinedLayoutsTest {
         assertEquals("ABC", phone.rows[0].keys[1].shiftedLabel)
         assertEquals("WXYZ", phone.rows[2].keys[2].shiftedLabel)
 
-        // Password PIN Pad (Centered with side padding)
         val pin = PredefinedLayouts.fromId("num_password")
         assertEquals("num_password", pin.id)
         assertEquals(4, pin.rows.size)
         for (row in pin.rows) {
-            assertEquals(3, row.keys.size)
-            assertEquals(0.375f, row.startPaddingWeight, 0.01f)
-            assertEquals(0.375f, row.endPaddingWeight, 0.01f)
+            assertEquals(4, row.keys.size)
+            assertEquals(0f, row.startPaddingWeight, 0.01f)
+            assertEquals(0f, row.endPaddingWeight, 0.01f)
+            assertEquals(4.0f, row.keys.map { it.widthWeight }.sum(), 0.01f)
         }
-        assertEquals(KeyType.DELETE, pin.rows[3].keys[0].type)
+        assertEquals("-", pin.rows[0].keys[3].label)
+        assertEquals(".", pin.rows[1].keys[3].label)
+        assertEquals(KeyType.DELETE, pin.rows[2].keys[3].type)
+        assertEquals("* #", pin.rows[3].keys[0].label)
+        assertEquals(KeyType.SYMBOLS, pin.rows[3].keys[0].type)
+        assertEquals(listOf("*", "#", "(", ")"), pin.rows[3].keys[0].moreKeys)
         assertEquals("0", pin.rows[3].keys[1].label)
-        assertEquals(KeyType.ACTION, pin.rows[3].keys[2].type)
+        assertEquals(KeyType.SPACE, pin.rows[3].keys[2].type)
+        assertEquals("", pin.rows[3].keys[2].label)
+        assertEquals(" ", pin.rows[3].keys[2].commitText)
+        assertEquals(KeyType.ACTION, pin.rows[3].keys[3].type)
     }
 
     @Test
