@@ -28,7 +28,7 @@ data class KiebordPreferences(
     val vibrationStrength: Int = 50, // 0 - 100%
     val soundOnKeypress: Boolean = false,
     val soundVolume: Int = 100, // 1 - 100%
-    val longPressDelayMs: Int = 300, // 150 - 600 ms
+    val longPressDelayMs: Int = 300, // 100 - 600 ms
     val longPressPrimaryShortcutsEnabled: Boolean = true,
     val longPressPrimaryShortcutsSecondary: Boolean = true,
     val cursorTrackpadEnabled: Boolean = true,

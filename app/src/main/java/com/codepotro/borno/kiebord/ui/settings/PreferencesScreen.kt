@@ -282,8 +282,8 @@ fun PreferencesScreen(
                 title = "Long-Press Delay",
                 subtitle = "Hold duration required to trigger more-keys and symbols",
                 value = delayMs.toFloat(),
-                valueRange = 150f..600f,
-                steps = 8,
+                valueRange = 100f..600f,
+                steps = 9,
                 valueLabel = delayLabel,
                 position = GroupPosition.TOP,
                 onValueChange = { onUpdateLongPressDelay(it.toInt()) }

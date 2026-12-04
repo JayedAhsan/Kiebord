@@ -343,7 +343,7 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
     }
 
     suspend fun updateLongPressDelayMs(delayMs: Int) {
-        context.kiebordDataStore.edit { it[PreferencesKeys.LONG_PRESS_DELAY_MS] = delayMs.coerceIn(150, 600) }
+        context.kiebordDataStore.edit { it[PreferencesKeys.LONG_PRESS_DELAY_MS] = delayMs.coerceIn(100, 600) }
     }
 
     suspend fun updateLongPressPrimaryShortcutsEnabled(enabled: Boolean) {
