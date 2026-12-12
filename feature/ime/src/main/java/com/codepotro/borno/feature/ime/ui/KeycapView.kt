@@ -117,6 +117,7 @@ fun KeycapView(
     onSlidingDragStart: (KeyDef, LayoutCoordinates, Offset) -> Unit = { _, _, _ -> },
     onSlidingDragMove: (Offset) -> Unit = {},
     onSlidingDragEnd: (Offset) -> Unit = {},
+    onSlidingDragCancel: () -> Unit = {},
     onSpacebarTrackpad: (Int) -> Unit = {},
     onSpacebarTrackpadEnd: () -> Unit = {},
     onSpacebarSwipeMove: (Float) -> Unit = {},
@@ -216,6 +217,7 @@ fun KeycapView(
     val currentOnSlidingStart = rememberUpdatedState(onSlidingDragStart)
     val currentOnSlidingMove = rememberUpdatedState(onSlidingDragMove)
     val currentOnSlidingEnd = rememberUpdatedState(onSlidingDragEnd)
+    val currentOnSlidingCancel = rememberUpdatedState(onSlidingDragCancel)
     val currentOnSpacebarTrackpad = rememberUpdatedState(onSpacebarTrackpad)
     val currentOnSpacebarTrackpadEnd = rememberUpdatedState(onSpacebarTrackpadEnd)
     val currentOnSpacebarSwipeMove = rememberUpdatedState(onSpacebarSwipeMove)
@@ -256,6 +258,7 @@ fun KeycapView(
 
                             val isSymbolsToggleKey = initialKey.type == KeyType.SYMBOLS || initialKey.label == "?123" || initialKey.label == "?১২৩" || initialKey.label == "ABC"
                             var isSlidingDrag = false
+                            var slidingEnded = false
                             var isSpacebarDwellReady = false
                             var isSpacebarSwipingLayout = false
                             var spacebarSwipeEnded = false
@@ -320,6 +323,11 @@ fun KeycapView(
                                 } else if (activeMoreKeys.isNotEmpty() && coords != null && coords.isAttached) {
                                     isMoreKeysActive = true
                                     currentOnShowMoreKeys.value(initialKey.copy(moreKeys = activeMoreKeys), coords)
+                                } else if (initialKey.type == KeyType.CHARACTER && initialKey.flickUp(activeShift).isNullOrEmpty()) {
+                                    if (activeShift == ShiftState.UNSHIFTED) {
+                                         isLongPressTriggered = false
+                                    }
+
                                 } else {
                                     currentOnLongPress.value(initialKey)
                                 }
@@ -362,6 +370,7 @@ fun KeycapView(
                                     gestureEnded = true
                                     currentOnGestureEnd.value()
                                 } else if (isSlidingDrag) {
+                                    slidingEnded = true
                                     currentOnSlidingEnd.value(delta)
                                 } else if (wasMoreKeysActive) {
                                     change.consume()
@@ -597,6 +606,10 @@ fun KeycapView(
                                 if (isGestureTyping && !gestureEnded) {
                                     gestureEnded = true
                                     currentOnGestureEnd.value()
+                                }
+                                if (isSlidingDrag && !slidingEnded) {
+                                    slidingEnded = true
+                                    currentOnSlidingCancel.value()
                                 }
                                 if (isMoreKeysActive) {
                                     isMoreKeysActive = false

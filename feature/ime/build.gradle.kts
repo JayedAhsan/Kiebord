@@ -92,7 +92,11 @@ val compileDictionaries = tasks.register<Exec>("compileDictionaries") {
     outputs.dir(file("${projectDir}/src/main/assets/dictionaries"))
 }
 
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+tasks.matching {
+    (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
+        (it.name.startsWith("generate") && it.name.contains("Lint") && it.name.endsWith("Model")) ||
+        (it.name.startsWith("lint") && it.name.contains("Analyze"))
+}.configureEach {
     dependsOn(compileDictionaries)
 }
 

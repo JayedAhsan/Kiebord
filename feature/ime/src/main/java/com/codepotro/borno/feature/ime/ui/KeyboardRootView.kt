@@ -160,8 +160,8 @@ fun resolveEffectiveKey(
 ): KeyDef {
     return when {
         key.type == KeyType.SPACE && key.label.isBlank() -> {
-            if (displayLayout.id == PredefinedLayouts.NumberPadPassword.id || key.label.isEmpty()) {
-                if (key.label.isEmpty()) key else key.copy(label = "", commitText = key.commitText ?: " ")
+            if (key.label.isEmpty()) {
+                key
             } else {
                 val spaceLabel = if (displayLayout.isSymbolsLayout()) {
                     "Space"
@@ -178,6 +178,8 @@ fun resolveEffectiveKey(
         else -> key
     }
 }
+
+val LocalResetOneShotShift = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 fun KeyboardRootView(
@@ -289,6 +291,8 @@ fun KeyboardRootView(
     val colorScheme = KiebordTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val onResetOneShotShiftCallback = LocalResetOneShotShift.current
+    val onResetOneShotShift: () -> Unit = { onResetOneShotShiftCallback?.invoke() }
     val performHaptic: (HapticFeedbackType) -> Unit = { type ->
         if (vibrationEnabled) {
             try {
@@ -496,6 +500,7 @@ fun KeyboardRootView(
                 KeyType.CHARACTER -> {
                     val text = key.commitText ?: key.label
                     emojiSearchQuery += text
+                    onResetOneShotShift()
                 }
                 KeyType.DELETE -> {
                     if (emojiSearchQuery.isNotEmpty()) {
@@ -888,6 +893,8 @@ fun KeyboardRootView(
             isToolsDrawerOpen = false
             isToolbarOptionsVisible = false
             isEmojiOpen = false
+            isEmojiSearchOpen = false
+            emojiSearchQuery = ""
             isTextEditOpen = false
             isClipboardOpen = false
             undoActionPillState = null
@@ -1946,30 +1953,39 @@ fun KeyboardRootView(
                                     }
                                     "ACTION_NEW_LINE", "ACTION_NEWLINE", "action:newline", "NEWLINE" -> {
                                         onTextAction(TextAction.NEW_LINE, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_SELECT_ALL", "action:select_all", "SELECT_ALL" -> {
                                         onTextAction(TextAction.SELECT_ALL, true)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_CUT", "action:cut", "CUT" -> {
                                         onTextAction(TextAction.CUT, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_COPY", "action:copy", "COPY" -> {
                                         onTextAction(TextAction.COPY, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_PASTE", "action:paste", "PASTE" -> {
                                         onTextAction(TextAction.PASTE, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_UNDO", "action:undo", "UNDO" -> {
                                         onTextAction(TextAction.UNDO, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_REDO", "action:redo", "REDO" -> {
                                         onTextAction(TextAction.REDO, false)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_SETTINGS", "action:settings", "SETTINGS" -> {
                                         handleToolbarAction(ToolbarAction.SETTINGS)
+                                        onResetOneShotShift()
                                     }
                                     "ACTION_ONE_HANDED", "action:one_handed", "ONE_HANDED" -> {
                                         handleToolbarAction(ToolbarAction.ONE_HANDED)
+                                        onResetOneShotShift()
                                     }
                                     else -> {
                                         val charToCommit = when (selectedChar) {
@@ -1977,7 +1993,14 @@ fun KeyboardRootView(
                                             "ZWJ" -> "\u200D"
                                             else -> selectedChar
                                         }
-                                        handleKeyTapUnified(KeyDef(label = selectedChar, commitText = charToCommit, type = KeyType.CHARACTER))
+                                        handleKeyTapUnified(
+                                            KeyDef(
+                                                label = selectedChar,
+                                                commitText = charToCommit,
+                                                shiftedCommitText = charToCommit,
+                                                type = KeyType.CHARACTER
+                                            )
+                                        )
                                     }
                                 }
                             }
@@ -2241,8 +2264,13 @@ fun KeyboardRootView(
                                         slidingHoveredKey = hoveredKey
                                         slidingHoveredBounds = hoveredBounds
 
-                                        if (hoveredKey != null && hoveredKey.moreKeys(effectiveShiftState, includePrimaryShortcuts = longPressPrimaryShortcutsEnabled).isNotEmpty()) {
-                                            val targetKey = hoveredKey
+                                        val activeHoveredMoreKeys = hoveredKey?.moreKeys(
+                                            effectiveShiftState,
+                                            includePrimaryShortcuts = longPressPrimaryShortcutsEnabled,
+                                            primaryShortcutsSecondary = longPressPrimaryShortcutsSecondary
+                                        ).orEmpty()
+                                        if (hoveredKey != null && activeHoveredMoreKeys.isNotEmpty()) {
+                                            val targetKey = hoveredKey.copy(moreKeys = activeHoveredMoreKeys)
                                             val targetBounds = hoveredBounds!!
                                             slidingDwellJob = coroutineScope.launch {
                                                 delay(260L)
@@ -2318,6 +2346,22 @@ fun KeyboardRootView(
                                     slidingHoveredKey = null
                                     slidingHoveredBounds = null
                                     slidingInitiatorKey = null
+                                    val wasSymbolSliding = isSlidingSymbolMode
+                                    isSlidingSymbolMode = false
+                                    isSlidingShiftMode = false
+                                    quickDragState = null
+                                    dragStartPosInRoot = null
+                                    if (wasSymbolSliding) {
+                                        cellCoordinatesMap.clear()
+                                    }
+                                },
+                                onSlidingDragCancel = {
+                                    slidingDwellJob?.cancel()
+                                    slidingDwellJob = null
+                                    slidingHoveredKey = null
+                                    slidingHoveredBounds = null
+                                    slidingInitiatorKey = null
+                                    moreKeysState = null
                                     val wasSymbolSliding = isSlidingSymbolMode
                                     isSlidingSymbolMode = false
                                     isSlidingShiftMode = false

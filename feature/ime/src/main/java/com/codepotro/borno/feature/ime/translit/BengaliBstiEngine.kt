@@ -1,4 +1,4 @@
-﻿package com.codepotro.borno.feature.ime.translit
+package com.codepotro.borno.feature.ime.translit
 
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -39,27 +39,28 @@ object BengaliBstiEngine {
 
     // Precompiled regex patterns for BSTI / Bijoy typing rules
     private const val C = "(?:\\u09AC\\u09BC|[\\u0995-\\u09B9\\u09DC-\\u09DF\\u09CE])" // Consonants (including ব়)
-    private const val CLUSTER = "(?:$C(?:\\u09CD$C)*+)" // Consonant cluster
+    private const val CLUSTER = "(?:$C(?:\\u200D?\\u09CD$C)*+)" // Consonant cluster
     private const val ALL_KARS = "[\\u09BE-\\u09CC\\u09D7]" // All kars
+    private const val POST_KARS = "[\\u09BE\\u09C0-\\u09C4\\u09D7]"
     private const val PRE_KARS = "[\\u09BF\\u09C7\\u09C8\\u09CB\\u09CC]" // Pre-kars
 
     private val PATTERN_RA_PRE_KAR_JA_PHALA = Pattern.compile("\\u09B0\\u09CD($PRE_KARS)\\u09AF$")
     private val PATTERN_CHANDRABINDU_PHALA = Pattern.compile("(\\u0981)(\\u09CD[\\u09B0\\u09AF]|\\u09BC?\\u09CD[\\u09B0\\u09AF])$")
-    private val PATTERN_CHANDRABINDU_KAR = Pattern.compile("(\\u0981)($ALL_KARS)$")
-    private val PATTERN_DUAL_KAR_O = Pattern.compile("($CLUSTER)\\u09C7\\u09BE$")
+    private val PATTERN_CHANDRABINDU_KAR = Pattern.compile("(\\u0981)($POST_KARS)$")
+    private val PATTERN_DUAL_KAR_O = Pattern.compile("($CLUSTER)\\u09C7\\u09BE(\\u0981?)$")
     // ৌ (09CC) is a dedicated key in BSTI — only the Au Length Mark ৗ (09D7) completes the dual-kar
-    private val PATTERN_DUAL_KAR_AU = Pattern.compile("($CLUSTER)\\u09C7\\u09D7$")
+    private val PATTERN_DUAL_KAR_AU = Pattern.compile("($CLUSTER)\\u09C7\\u09D7(\\u0981?)$")
     private val PATTERN_REPH = Pattern.compile("($CLUSTER$ALL_KARS*+\\u0981*+)\\u09B0\\u09CD$")
-    private val PATTERN_PHALA_AFTER_KAR = Pattern.compile("($ALL_KARS)(\\u09CD[\\u09B0\\u09AF]|\\u09BC?\\u09CD[\\u09B0\\u09AF])$")
-    private val PATTERN_DUAL_KAR_AI = Pattern.compile("($CLUSTER)\\u09C7\\u09BF$")
+    private val PATTERN_PHALA_AFTER_KAR = Pattern.compile("($ALL_KARS)(\\u09CD[\\u09B0\\u09AF]|\\u09BC?\\u09CD[\\u09B0\\u09AF])(\\u0981?)$")
+    private val PATTERN_RA_JA_PHALA_BEFORE_KAR = Pattern.compile("\\u09B0\\u09CD\\u09AF($ALL_KARS\\u0981?)$")
     private val PATTERN_PRE_KAR_CONJUNCT = Pattern.compile("($CLUSTER)($PRE_KARS)(\\u09CD$C)$")
-    private val PATTERN_PRE_KAR_SINGLE = Pattern.compile("(^|[^\\u0995-\\u09B9\\u09DC-\\u09DF\\u09CE])($PRE_KARS)($CLUSTER)$")
-    private val PATTERN_INSERT_ZWSP = Pattern.compile("($CLUSTER)($PRE_KARS)$")
-    // Fires when a new pre-kar is typed after a cluster that already has a kar attached
-    // e.g. কে + ি → কে​ি (parks ি for the next consonant, preventing dual-kar collapse)
-    private val PATTERN_INSERT_ZWSP_AFTER_KAR = Pattern.compile("($CLUSTER$ALL_KARS++)($PRE_KARS)$")
     private val PATTERN_PRE_KAR_WITH_ZWSP = Pattern.compile("\\u200B($PRE_KARS)($CLUSTER)$")
-    private val PATTERN_CLEANUP_ZWSP = Pattern.compile("\\u200B(?![$PRE_KARS]$)")
+    private val PATTERN_PRE_KAR_SINGLE = Pattern.compile("(^|[^\\u0995-\\u09B9\\u09DC-\\u09DF\\u09CE\\u09BC])($PRE_KARS)($CLUSTER)$")
+    private val PATTERN_CLEANUP_ZWSP = Pattern.compile("\\u200B(?!$PRE_KARS$)")
+
+    private fun shouldParkPreKarAfter(prevChar: Char): Boolean {
+        return (prevChar in '\u0980'..'\u09FF' && prevChar != '\u09CD') || prevChar == '\u200C'
+    }
 
     fun isBengaliKar(codePoint: Int): Boolean {
         return (codePoint in BENGALI_KAR_AA..BENGALI_KAR_AU) || codePoint == BENGALI_AU_LENGTH_MARK
@@ -168,17 +169,11 @@ object BengaliBstiEngine {
         var result = text
         var m: Matcher
 
-        if (isBengaliPreKar(primaryCode)) {
-            m = PATTERN_INSERT_ZWSP.matcher(result)
-            if (m.find()) {
-                result = m.replaceFirst("$1\u200B$2")
-            } else {
-                // New pre-kar typed after a cluster+kar block (e.g. কে + ি):
-                // park it with ZWSP so dual-kar rules cannot collapse it with the existing kar.
-                m = PATTERN_INSERT_ZWSP_AFTER_KAR.matcher(result)
-                if (m.find()) {
-                    result = m.replaceFirst("$1\u200B$2")
-                }
+        if (!isFromMacro && isBengaliPreKar(primaryCode)) {
+            val lastIndex = result.length - 1
+            val lastCode = result.codePointBefore(result.length)
+            if (lastCode == primaryCode && lastIndex >= 1 && shouldParkPreKarAfter(result[lastIndex - 1])) {
+                result = result.substring(0, lastIndex) + "\u200B" + result[lastIndex]
             }
         }
 
@@ -200,24 +195,27 @@ object BengaliBstiEngine {
             result = m.replaceFirst("$2$1")
         }
 
-        // 7. Dual Kar (ে + া -> ো, ে + ৌ/ৗ -> ৌ)
+        // 7. Dual Kar (ে + া -> ো, ে + ৗ -> ৌ)
         m = PATTERN_DUAL_KAR_O.matcher(result)
         if (m.find()) {
-            result = m.replaceFirst("$1\u09CB")
+            result = m.replaceFirst("$1\u09CB$2")
         }
         m = PATTERN_DUAL_KAR_AU.matcher(result)
         if (m.find()) {
-            result = m.replaceFirst("$1\u09CC")
-        }
-        m = PATTERN_DUAL_KAR_AI.matcher(result)
-        if (m.find()) {
-            result = m.replaceFirst("$1\u09C8")
+            result = m.replaceFirst("$1\u09CC$2")
         }
 
         // 9. Ra/Ja Phala typed after Kar -> move Phala before Kar
         m = PATTERN_PHALA_AFTER_KAR.matcher(result)
         if (m.find()) {
-            result = m.replaceFirst("$2$1")
+            val movedPhala = m.group(2)
+            result = m.replaceFirst("$2$1$3")
+            if (isFromMacro && movedPhala == "\u09CD\u09AF") {
+                val raMatcher = PATTERN_RA_JA_PHALA_BEFORE_KAR.matcher(result)
+                if (raMatcher.find()) {
+                    result = raMatcher.replaceFirst("\u09AC\u09BC\u09CD\u09AF$1")
+                }
+            }
         }
 
         // 10. Pre-Kar conjunct continuation (ক + ি + ্ + ল -> ক + ্ল + ি)
@@ -226,16 +224,16 @@ object BengaliBstiEngine {
             result = m.replaceFirst("$1$3$2")
         }
 
-        // 12. Pre-Kar + Consonant/Cluster reordering (ি + ক -> ক + ি)
-        m = PATTERN_PRE_KAR_SINGLE.matcher(result)
-        if (m.find()) {
-            result = m.replaceFirst("$1$3$2")
-        }
-
-        // 13. Pre-Kar (marked with ZWSP) jumping over newly typed cluster
+        // 12. Pre-Kar (marked with ZWSP) jumping over newly typed cluster
         m = PATTERN_PRE_KAR_WITH_ZWSP.matcher(result)
         if (m.find()) {
             result = m.replaceFirst("$2$1")
+        }
+
+        // 13. Pre-Kar + Consonant/Cluster reordering (ি + ক -> ক + ি)
+        m = PATTERN_PRE_KAR_SINGLE.matcher(result)
+        if (m.find()) {
+            result = m.replaceFirst("$1$3$2")
         }
 
         // 14. Cleanup: Remove any ZWSP that is no longer actively waiting for the next keystroke.

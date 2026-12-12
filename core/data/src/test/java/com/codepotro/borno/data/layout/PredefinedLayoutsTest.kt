@@ -23,7 +23,7 @@ class PredefinedLayoutsTest {
         assertEquals("123", PredefinedLayouts.displayName("num_normal"))
         assertEquals("Date & Time", PredefinedLayouts.displayName("num_datetime"))
         assertEquals("Phone", PredefinedLayouts.displayName("num_phone"))
-        assertEquals("PIN", PredefinedLayouts.displayName("num_password"))
+        assertEquals("123", PredefinedLayouts.displayName("num_password"))
     }
 
     @Test
@@ -859,14 +859,31 @@ class PredefinedLayoutsTest {
 
     @Test
     fun testNumberPadNormalAndVariants() {
-        // Normal Numpad
+        // Unified 4x4 numeric numpad (with Space icon)
         val normal = PredefinedLayouts.fromId("num_normal")
         assertEquals("num_normal", normal.id)
         assertEquals(4, normal.rows.size)
         for (row in normal.rows) {
             assertEquals(4, row.keys.size)
+            assertEquals(0f, row.startPaddingWeight, 0.01f)
+            assertEquals(0f, row.endPaddingWeight, 0.01f)
             assertEquals(4.0f, row.keys.map { it.widthWeight }.sum(), 0.01f)
         }
+        assertEquals("-", normal.rows[0].keys[3].label)
+        assertEquals(",", normal.rows[1].keys[3].label)
+        assertEquals(KeyType.DELETE, normal.rows[2].keys[3].type)
+        assertEquals(".", normal.rows[3].keys[0].label)
+        assertEquals(KeyType.CHARACTER, normal.rows[3].keys[0].type)
+        assertEquals(listOf(","), normal.rows[3].keys[0].moreKeys)
+        assertEquals("0", normal.rows[3].keys[1].label)
+        assertEquals(KeyType.SPACE, normal.rows[3].keys[2].type)
+        assertEquals("", normal.rows[3].keys[2].label)
+        assertEquals(" ", normal.rows[3].keys[2].commitText)
+        assertEquals(KeyType.ACTION, normal.rows[3].keys[3].type)
+
+        // Legacy num_password alias resolves to the unified num_normal layout
+        val pinAlias = PredefinedLayouts.fromId("num_password")
+        assertEquals(normal, pinAlias)
 
         // DateTime Numpad
         val dt = PredefinedLayouts.fromId("num_datetime")
@@ -883,27 +900,6 @@ class PredefinedLayoutsTest {
         assertEquals(KeyType.SYMBOLS, phone.rows[3].keys[0].type)
         assertEquals("ABC", phone.rows[0].keys[1].shiftedLabel)
         assertEquals("WXYZ", phone.rows[2].keys[2].shiftedLabel)
-
-        val pin = PredefinedLayouts.fromId("num_password")
-        assertEquals("num_password", pin.id)
-        assertEquals(4, pin.rows.size)
-        for (row in pin.rows) {
-            assertEquals(4, row.keys.size)
-            assertEquals(0f, row.startPaddingWeight, 0.01f)
-            assertEquals(0f, row.endPaddingWeight, 0.01f)
-            assertEquals(4.0f, row.keys.map { it.widthWeight }.sum(), 0.01f)
-        }
-        assertEquals("-", pin.rows[0].keys[3].label)
-        assertEquals(",", pin.rows[1].keys[3].label)
-        assertEquals(KeyType.DELETE, pin.rows[2].keys[3].type)
-        assertEquals(".", pin.rows[3].keys[0].label)
-        assertEquals(KeyType.CHARACTER, pin.rows[3].keys[0].type)
-        assertEquals(listOf(","), pin.rows[3].keys[0].moreKeys)
-        assertEquals("0", pin.rows[3].keys[1].label)
-        assertEquals(KeyType.SPACE, pin.rows[3].keys[2].type)
-        assertEquals("", pin.rows[3].keys[2].label)
-        assertEquals(" ", pin.rows[3].keys[2].commitText)
-        assertEquals(KeyType.ACTION, pin.rows[3].keys[3].type)
     }
 
     @Test
@@ -930,7 +926,7 @@ class PredefinedLayoutsTest {
             PredefinedLayouts.resolveNumberLayout(android.text.InputType.TYPE_CLASS_NUMBER, 0)?.id
         )
         assertEquals(
-            "num_password",
+            "num_normal",
             PredefinedLayouts.resolveNumberLayout(
                 android.text.InputType.TYPE_CLASS_NUMBER,
                 android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD

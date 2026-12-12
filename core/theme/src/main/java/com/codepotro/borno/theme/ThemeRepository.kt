@@ -1,4 +1,4 @@
-﻿package com.codepotro.borno.theme
+package com.codepotro.borno.theme
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -73,9 +73,24 @@ class ThemeRepository private constructor(private val context: Context) {
     private val richThemes = ConcurrentHashMap<String, KeyboardThemeSpec>()
     private val schemeCache = ConcurrentHashMap<String, KeyboardColorScheme>()
 
+    @Volatile
+    private var customThemesLoadedWhileLocked = false
+
     init {
         loadBundledThemes()
+        customThemesLoadedWhileLocked = !isUserUnlocked(context)
         loadCustomThemes()
+    }
+
+    fun reloadIfLoadedWhileLocked(): Boolean {
+        if (!customThemesLoadedWhileLocked) return false
+        if (!isUserUnlocked(context)) return false
+        synchronized(this) {
+            if (!customThemesLoadedWhileLocked) return false
+            customThemesLoadedWhileLocked = false
+            reloadCustomThemes()
+        }
+        return true
     }
 
     private fun canonicalId(id: String): String {
@@ -135,9 +150,15 @@ class ThemeRepository private constructor(private val context: Context) {
         } catch (_: Exception) {}
     }
 
+    fun reloadCustomThemes() {
+        schemeCache.clear()
+        loadCustomThemes()
+    }
+
     fun isAdaptiveSupported(): Boolean = DynamicKeyboardTheme.isSupported()
 
     fun getColorScheme(id: String, context: Context? = null, isDark: Boolean? = null): KeyboardColorScheme {
+        reloadIfLoadedWhileLocked()
         val cid = canonicalId(id)
         if (cid == DynamicKeyboardTheme.THEME_ADAPTIVE_ID) {
             val targetContext = context ?: this.context
@@ -162,6 +183,7 @@ class ThemeRepository private constructor(private val context: Context) {
     }
 
     fun getRichTheme(id: String): KeyboardThemeSpec? {
+        reloadIfLoadedWhileLocked()
         val cid = canonicalId(id)
         richThemes[cid]?.let { return it }
         bundledThemes[cid]?.let { return it.toKeyboardThemeSpec() }
@@ -170,6 +192,7 @@ class ThemeRepository private constructor(private val context: Context) {
     }
 
     fun getThemeOption(id: String, context: Context? = null, isDark: Boolean? = null): ThemeOptionItem {
+        reloadIfLoadedWhileLocked()
         val cid = canonicalId(id)
         if (cid == DynamicKeyboardTheme.THEME_ADAPTIVE_ID) {
             val targetContext = context ?: this.context
@@ -236,6 +259,7 @@ class ThemeRepository private constructor(private val context: Context) {
     }
 
     fun getAvailableThemes(context: Context? = null, isDark: Boolean? = null): List<ThemeOptionItem> {
+        reloadIfLoadedWhileLocked()
         val result = mutableListOf<ThemeOptionItem>()
         val seenIds = mutableSetOf<String>()
 
@@ -739,10 +763,19 @@ class ThemeRepository private constructor(private val context: Context) {
         @Volatile
         private var instance: ThemeRepository? = null
 
+        private fun isUserUnlocked(context: Context): Boolean {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) return true
+            return runCatching {
+                context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked
+            }.getOrNull() ?: true
+        }
+
         fun getInstance(context: Context): ThemeRepository {
-            return instance ?: synchronized(this) {
+            val repo = instance ?: synchronized(this) {
                 instance ?: ThemeRepository(context.applicationContext ?: context).also { instance = it }
             }
+            repo.reloadIfLoadedWhileLocked()
+            return repo
         }
     }
 }

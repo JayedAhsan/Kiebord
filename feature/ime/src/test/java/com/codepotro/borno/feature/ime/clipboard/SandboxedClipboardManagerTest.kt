@@ -134,6 +134,39 @@ class SandboxedClipboardManagerTest {
     }
 
     @Test
+    fun testDirectBootDoesNotWipePersistedHistory() {
+        val seed = SandboxedClipboardManager(filesDir = tempFolder.root)
+        val pinned = seed.addClip("Pinned before reboot")!!
+        seed.togglePin(pinned)
+        seed.addClip("Recent before reboot")
+        kotlinx.coroutines.runBlocking { seed.saveClipsToDiskAwait() }
+
+        var unlocked = false
+        val locked = SandboxedClipboardManager(
+            filesDir = tempFolder.root,
+            isStorageUnlocked = { unlocked }
+        )
+        assertFalse(locked.isHistoryLoaded)
+        assertEquals(0, locked.clips.size)
+
+        locked.addClip("Copied on lock screen")
+        kotlinx.coroutines.runBlocking { locked.saveClipsToDiskAwait() }
+        val untouched = SandboxedClipboardManager(filesDir = tempFolder.root)
+        assertEquals(2, untouched.clips.size)
+
+        unlocked = true
+        assertTrue(locked.reloadAfterUnlock())
+        assertTrue(locked.isHistoryLoaded)
+        assertEquals(3, locked.clips.size)
+        assertEquals("Copied on lock screen", locked.clips[0].text)
+        assertTrue(locked.clips.first { it.text == "Pinned before reboot" }.isPinned)
+
+        kotlinx.coroutines.runBlocking { locked.saveClipsToDiskAwait() }
+        val reloaded = SandboxedClipboardManager(filesDir = tempFolder.root)
+        assertEquals(3, reloaded.clips.size)
+    }
+
+    @Test
     fun testPersistenceSaveAndReload() {
         val manager1 = SandboxedClipboardManager(filesDir = tempFolder.root)
         val entry1 = manager1.addClip("Saved clip 1")!!

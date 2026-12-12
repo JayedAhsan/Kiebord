@@ -1,8 +1,12 @@
 package com.codepotro.borno.data.prefs
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
+import android.os.UserManager
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,17 +15,147 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.codepotro.borno.data.R
+import java.io.File
 import java.io.IOException
 
-private val Context.kiebordDataStore: DataStore<Preferences> by preferencesDataStore(name = "kiebord_settings")
-
-class KiebordPreferencesRepository private constructor(private val context: Context) {
+class KiebordPreferencesRepository private constructor(
+    private val context: Context,
+    private val credentialContext: Context
+) {
 
     private val fastCache = context.getSharedPreferences("kiebord_fast_cache", Context.MODE_PRIVATE)
+    private val storeName: String = resolveStoreName(context)
+    private val dataStoreFile: File = File(context.filesDir, "datastore/$storeName.preferences_pb")
+    private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val migrationMutex = Mutex()
+
+    private val dataStore: DataStore<Preferences> = run {
+        migrateLegacyFilesSyncIfUnlocked()
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = repoScope,
+            produceFile = { dataStoreFile }
+        )
+    }
+
+    init {
+        onUserUnlocked()
+    }
+
+    private val Context.kiebordDataStore: DataStore<Preferences>
+        get() = dataStore
+
+    fun getRuntimePreferences(): SharedPreferences {
+        migrateRuntimePrefsIfUnlocked()
+        return context.getSharedPreferences(RUNTIME_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private fun migrateRuntimePrefsIfUnlocked() {
+        if (fastCache.getBoolean(KEY_MIGRATED_RUNTIME_TO_DE, false)) return
+        if (!isUserUnlocked(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                context.moveSharedPreferencesFrom(credentialContext, RUNTIME_PREFS_NAME)
+            }
+        }
+        fastCache.edit().putBoolean(KEY_MIGRATED_RUNTIME_TO_DE, true).apply()
+    }
+
+    private fun migrateLegacyFilesSyncIfUnlocked() {
+        if (!isUserUnlocked(context)) return
+        migrateRuntimePrefsIfUnlocked()
+        if (fastCache.getBoolean(KEY_MIGRATED_SETTINGS_TO_DE, false)) return
+        try {
+            val legacyFile = findLegacyDataStoreFile()
+            if (legacyFile == null) {
+                fastCache.edit().putBoolean(KEY_MIGRATED_SETTINGS_TO_DE, true).apply()
+                return
+            }
+            if (!dataStoreFile.exists() || dataStoreFile.length() == 0L) {
+                dataStoreFile.parentFile?.mkdirs()
+                val tmpFile = File(dataStoreFile.parentFile, "${dataStoreFile.name}.migrate.tmp")
+                legacyFile.copyTo(tmpFile, overwrite = true)
+                if (!tmpFile.renameTo(dataStoreFile)) {
+                    tmpFile.copyTo(dataStoreFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                fastCache.edit().putBoolean(KEY_MIGRATED_SETTINGS_TO_DE, true).apply()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun onUserUnlocked() {
+        if (!isUserUnlocked(context)) return
+        migrateRuntimePrefsIfUnlocked()
+        if (fastCache.getBoolean(KEY_MIGRATED_SETTINGS_TO_DE, false)) return
+        repoScope.launch { mergeLegacyIntoActiveStore() }
+    }
+
+    private suspend fun mergeLegacyIntoActiveStore() = migrationMutex.withLock {
+        if (fastCache.getBoolean(KEY_MIGRATED_SETTINGS_TO_DE, false)) return@withLock
+        if (!isUserUnlocked(context)) return@withLock
+        try {
+            val legacyFile = findLegacyDataStoreFile()
+            if (legacyFile != null) {
+                val legacyPrefs = readPreferencesSnapshot(legacyFile)
+                if (legacyPrefs != null && legacyPrefs.asMap().isNotEmpty()) {
+                    dataStore.edit { current ->
+                        for ((key, value) in legacyPrefs.asMap()) {
+                            if (!current.contains(key)) {
+                                @Suppress("UNCHECKED_CAST")
+                                current[key as Preferences.Key<Any>] = value
+                            }
+                        }
+                    }
+                }
+            }
+            fastCache.edit().putBoolean(KEY_MIGRATED_SETTINGS_TO_DE, true).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun readPreferencesSnapshot(source: File): Preferences? {
+        val tmp = File(context.cacheDir, "kiebord_migrate_${System.nanoTime()}.preferences_pb")
+        val tmpScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        return try {
+            source.copyTo(tmp, overwrite = true)
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = tmpScope,
+                produceFile = { tmp }
+            ).data.first()
+        } catch (_: Exception) {
+            null
+        } finally {
+            tmpScope.cancel()
+            tmp.delete()
+        }
+    }
+
+    private fun findLegacyDataStoreFile(): File? {
+        val candidates = buildList {
+            // Legacy CE location (before Direct Boot fix)
+            add(File(credentialContext.filesDir, "datastore/$LEGACY_STORE_NAME.preferences_pb"))
+            if (storeName != LEGACY_STORE_NAME) {
+                add(File(credentialContext.filesDir, "datastore/$storeName.preferences_pb"))
+                add(File(context.filesDir, "datastore/$LEGACY_STORE_NAME.preferences_pb"))
+            }
+        }
+        return candidates.firstOrNull { it != dataStoreFile && it.exists() && it.length() > 0L }
+    }
 
     fun isSetupCompletedSync(): Boolean {
         return fastCache.getBoolean("setup_completed", false)
@@ -752,18 +886,36 @@ class KiebordPreferencesRepository private constructor(private val context: Cont
     }
 
     companion object {
+        private const val LEGACY_STORE_NAME = "kiebord_settings"
+        private const val RUNTIME_PREFS_NAME = "kiebord_runtime"
+        private const val KEY_MIGRATED_SETTINGS_TO_DE = "migrated_settings_to_de"
+        private const val KEY_MIGRATED_RUNTIME_TO_DE = "migrated_runtime_to_de"
+
         @Volatile
         private var INSTANCE: KiebordPreferencesRepository? = null
 
+        private fun resolveStoreName(context: Context): String =
+            runCatching { context.getString(R.string.ime_prefs_store_name) }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it.none { c -> c == '/' || c == '\\' } }
+                ?: LEGACY_STORE_NAME
+
+        fun isUserUnlocked(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return true
+            val userManager = context.getSystemService(UserManager::class.java)
+            return userManager?.isUserUnlocked ?: true
+        }
+
         fun getInstance(context: Context): KiebordPreferencesRepository {
+            val app = context.applicationContext ?: context
             val safeContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val app = context.applicationContext ?: context
                 if (app.isDeviceProtectedStorage) app else app.createDeviceProtectedStorageContext()
             } else {
-                context.applicationContext ?: context
+                app
             }
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: KiebordPreferencesRepository(safeContext).also { INSTANCE = it }
+                INSTANCE ?: KiebordPreferencesRepository(safeContext, app).also { INSTANCE = it }
             }
         }
     }

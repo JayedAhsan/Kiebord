@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ime_prefs_store_name" translatable="false">kiebord_settings</string>
+</resources>

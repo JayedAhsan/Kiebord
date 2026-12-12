@@ -254,6 +254,9 @@ object InputModeResolver {
         val isMultiline = (flags and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
 
+   
+        if (action == EditorInfo.IME_ACTION_SEARCH) return true
+
         // Single-line fields with search/go action, autocomplete flag, or inside search widgets/browser bars
         if (!isMultiline) {
             if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO) {

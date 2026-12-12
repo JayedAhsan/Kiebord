@@ -1047,7 +1047,7 @@ object PredefinedLayouts {
                 listOf(
                     KeyDef(".", widthWeight = 1.0f, moreKeys = listOf(",")),
                     KeyDef("0", widthWeight = 1.0f),
-                    KeyDef(" ", type = KeyType.SPACE, icon = "space", widthWeight = 1.0f),
+                    KeyDef("", commitText = " ", type = KeyType.SPACE, icon = "space", widthWeight = 1.0f),
                     KeyDef(type = KeyType.ACTION, icon = "enter", widthWeight = 1.0f)
                 )
             )
@@ -1136,47 +1136,6 @@ object PredefinedLayouts {
         )
     )
 
-    val NumberPadPassword = KeyboardLayoutDef(
-        id = "num_password",
-        name = "PIN Pad",
-        displayName = "PIN",
-        language = "sym",
-        rows = listOf(
-            KeyRow(
-                listOf(
-                    KeyDef("1", widthWeight = 1.0f),
-                    KeyDef("2", widthWeight = 1.0f),
-                    KeyDef("3", widthWeight = 1.0f),
-                    KeyDef("-", widthWeight = 1.0f, moreKeys = listOf("+"), flickUp = "+")
-                )
-            ),
-            KeyRow(
-                listOf(
-                    KeyDef("4", widthWeight = 1.0f),
-                    KeyDef("5", widthWeight = 1.0f),
-                    KeyDef("6", widthWeight = 1.0f),
-                    KeyDef(",", widthWeight = 1.0f, moreKeys = listOf("."))
-                )
-            ),
-            KeyRow(
-                listOf(
-                    KeyDef("7", widthWeight = 1.0f),
-                    KeyDef("8", widthWeight = 1.0f),
-                    KeyDef("9", widthWeight = 1.0f),
-                    KeyDef(type = KeyType.DELETE, icon = "backspace", widthWeight = 1.0f)
-                )
-            ),
-            KeyRow(
-                listOf(
-                    KeyDef(".", widthWeight = 1.0f, moreKeys = listOf(",")),
-                    KeyDef("0", widthWeight = 1.0f),
-                    KeyDef("", commitText = " ", type = KeyType.SPACE, icon = "space", widthWeight = 1.0f),
-                    KeyDef(type = KeyType.ACTION, icon = "enter", widthWeight = 1.0f)
-                )
-            )
-        )
-    )
-
     fun isNumberLayout(id: String): Boolean =
         id == "num_extended" || id == "num_normal" || id == "num_datetime" || id == "num_phone" || id == "num_password"
 
@@ -1184,13 +1143,7 @@ object PredefinedLayouts {
         return when (inputClass) {
             android.text.InputType.TYPE_CLASS_PHONE -> NumberPadPhone
             android.text.InputType.TYPE_CLASS_DATETIME -> NumberPadDateTime
-            android.text.InputType.TYPE_CLASS_NUMBER -> {
-                if (variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
-                    NumberPadPassword
-                } else {
-                    NumberPadNormal
-                }
-            }
+            android.text.InputType.TYPE_CLASS_NUMBER -> NumberPadNormal
             else -> null
         }
     }
@@ -1222,10 +1175,9 @@ object PredefinedLayouts {
             "symbols_1" -> Symbols
             "symbols_2" -> SymbolsMore
             "num_extended" -> NumberPadExtended
-            "num_normal" -> NumberPadNormal
+            "num_normal", "num_password" -> NumberPadNormal
             "num_datetime" -> NumberPadDateTime
             "num_phone" -> NumberPadPhone
-            "num_password" -> NumberPadPassword
             else -> EnglishQwerty
         }
     }
@@ -1243,10 +1195,9 @@ object PredefinedLayouts {
             "ar_arabic" -> "Arabic"
             "en_qwerty" -> "English"
             "num_extended" -> "Number Pad"
-            "num_normal" -> "123"
+            "num_normal", "num_password" -> "123"
             "num_datetime" -> "Date & Time"
             "num_phone" -> "Phone"
-            "num_password" -> "PIN"
             else -> "English"
         }
     }

@@ -23,15 +23,32 @@ data class ClipboardEntry(
 class SandboxedClipboardManager internal constructor(
     private val filesDir: File,
     private val systemClipboard: ClipboardManager? = null,
-    context: Context? = null
+    context: Context? = null,
+    private val isStorageUnlocked: () -> Boolean = { true }
 ) {
     private val appContext = context?.applicationContext
 
     constructor(context: Context) : this(
         filesDir = context.applicationContext.filesDir,
         systemClipboard = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager,
-        context = context
+        context = context,
+        isStorageUnlocked = { isUserUnlocked(context.applicationContext) }
     )
+
+    private val prefsContext: Context? = appContext?.let { ctx ->
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            if (ctx.isDeviceProtectedStorage) ctx else ctx.createDeviceProtectedStorageContext()
+        } else {
+            ctx
+        }
+    }
+
+    @Volatile
+    private var diskLoaded = false
+    private val loadLock = Any()
+
+    val isHistoryLoaded: Boolean
+        get() = diskLoaded
 
     val clips = mutableStateListOf<ClipboardEntry>()
 
@@ -52,7 +69,9 @@ class SandboxedClipboardManager internal constructor(
 
     init {
         loadAutoDeletePolicyFromPrefs()
-        loadClipsFromDiskSync()
+        if (isStorageUnlockedSafe()) {
+            diskLoaded = loadClipsFromDiskSync()
+        }
         purgeExpiredRecentClipsFromPrefs()
         if (appContext != null) {
             ioScope.launch {
@@ -108,8 +127,58 @@ class SandboxedClipboardManager internal constructor(
         } catch (_: Exception) {}
     }
 
+    private fun isStorageUnlockedSafe(): Boolean =
+        runCatching { isStorageUnlocked() }.getOrDefault(true)
+
+    fun reloadAfterUnlock(): Boolean {
+        if (diskLoaded) return true
+        if (!isStorageUnlockedSafe()) return false
+        synchronized(loadLock) {
+            if (diskLoaded) return true
+            val sessionClips = clips.toList()
+            val persisted = readClipsFromDisk() ?: return false
+            val sessionTexts = sessionClips.mapTo(HashSet()) { it.text }
+            val merged = ArrayList<ClipboardEntry>(sessionClips.size + persisted.size)
+            merged.addAll(sessionClips)
+            for (entry in persisted) {
+                if (entry.text in sessionTexts) {
+                    if (entry.isPinned) {
+                        val idx = merged.indexOfFirst { it.text == entry.text }
+                        if (idx >= 0 && !merged[idx].isPinned) {
+                            merged[idx] = merged[idx].copy(isPinned = true)
+                        }
+                    }
+                } else {
+                    merged.add(entry)
+                }
+            }
+            val trimmed = enforceUnpinnedLimit(merged)
+            clips.clear()
+            clips.addAll(trimmed)
+            quickPasteClip?.let { qp -> if (trimmed.none { it.id == qp.id }) quickPasteClip = null }
+            diskLoaded = true
+            if (sessionClips.isNotEmpty()) {
+                saveClipsToDisk()
+            }
+            return true
+        }
+    }
+
+    private fun enforceUnpinnedLimit(list: List<ClipboardEntry>): List<ClipboardEntry> {
+        var unpinnedSeen = 0
+        return list.filter { entry ->
+            if (entry.isPinned) {
+                true
+            } else {
+                unpinnedSeen++
+                unpinnedSeen <= MAX_UNPINNED_CLIPS
+            }
+        }
+    }
+
     fun syncFromSystemClipboard(callingContext: Context? = null, forceNotify: Boolean = false) {
         try {
+            reloadAfterUnlock()
             purgeExpiredOtps()
             purgeExpiredRecentClipsFromPrefs()
             val cm = (callingContext?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
@@ -180,9 +249,9 @@ class SandboxedClipboardManager internal constructor(
             newEntry
         }
 
-        // Limit unpinned clips to 50
+        // Limit unpinned clips
         val unpinned = clips.filter { !it.isPinned }
-        if (unpinned.size > 50) {
+        if (unpinned.size > MAX_UNPINNED_CLIPS) {
             val lastUnpinned = unpinned.last()
             clips.remove(lastUnpinned)
         }
@@ -382,7 +451,7 @@ class SandboxedClipboardManager internal constructor(
         val clamped = durationHours.coerceIn(1, 48)
         autoDeleteRecentClipsEnabled = enabled
         autoDeleteRecentClipsDurationHours = clamped
-        val ctx = appContext
+        val ctx = prefsContext
         if (ctx != null) {
             try {
                 ctx.getSharedPreferences("kiebord_fast_cache", Context.MODE_PRIVATE)
@@ -419,7 +488,7 @@ class SandboxedClipboardManager internal constructor(
     }
 
     private fun loadAutoDeletePolicyFromPrefs() {
-        val ctx = appContext ?: return
+        val ctx = prefsContext ?: return
         try {
             val prefs = ctx.getSharedPreferences("kiebord_fast_cache", Context.MODE_PRIVATE)
             autoDeleteRecentClipsEnabled = prefs.getBoolean("auto_delete_recent_clips", autoDeleteRecentClipsEnabled)
@@ -463,15 +532,18 @@ class SandboxedClipboardManager internal constructor(
             val tempFile = File(filesDir, "kiebord_clipboard_v1.tmp")
             tempFile.writeText(sb.toString())
             if (tempFile.exists()) {
-                if (storageFile.exists()) {
-                    storageFile.delete()
+                if (!tempFile.renameTo(storageFile)) {
+                    if (storageFile.exists()) {
+                        storageFile.delete()
+                    }
+                    tempFile.renameTo(storageFile)
                 }
-                tempFile.renameTo(storageFile)
             }
         } catch (_: Exception) {}
     }
 
     private fun saveClipsToDisk() {
+        if (!diskLoaded && !reloadAfterUnlock()) return
         val snapshot = clips.toList()
         ioScope.launch {
             fileWriteMutex.withLock {
@@ -481,19 +553,27 @@ class SandboxedClipboardManager internal constructor(
     }
 
     suspend fun saveClipsToDiskAwait() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!diskLoaded && !reloadAfterUnlock()) return@withContext
         val snapshot = clips.toList()
         fileWriteMutex.withLock {
             writeClipsToFileDirect(snapshot)
         }
     }
 
+    private fun loadClipsFromDiskSync(): Boolean {
+        val loaded = readClipsFromDisk() ?: return false
+        clips.clear()
+        clips.addAll(loaded)
+        return true
+    }
+
     @Suppress("UNCHECKED_CAST")
-    private fun loadClipsFromDiskSync() {
+    private fun readClipsFromDisk(): List<ClipboardEntry>? {
         try {
-            if (!storageFile.exists()) return
+            if (!storageFile.exists()) return emptyList()
             val jsonStr = storageFile.readText()
-            if (jsonStr.isBlank()) return
-            val parsed = BornoClipboardBackupHelper.MiniJson.parse(jsonStr) as? List<Map<String, Any?>> ?: return
+            if (jsonStr.isBlank()) return emptyList()
+            val parsed = BornoClipboardBackupHelper.MiniJson.parse(jsonStr) as? List<Map<String, Any?>> ?: return null
             val loaded = mutableListOf<ClipboardEntry>()
             for (map in parsed) {
                 val id = (map["id"] as? String)?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
@@ -517,21 +597,32 @@ class SandboxedClipboardManager internal constructor(
                     )
                 }
             }
-            clips.clear()
-            clips.addAll(loaded)
-        } catch (_: Exception) {}
+            return loaded
+        } catch (_: Exception) {
+            return null
+        }
     }
 
     companion object {
+        private const val MAX_UNPINNED_CLIPS = 50
+
         @Volatile
         private var instance: SandboxedClipboardManager? = null
 
+        private fun isUserUnlocked(context: Context): Boolean {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) return true
+            val userManager = context.getSystemService(android.os.UserManager::class.java)
+            return userManager?.isUserUnlocked ?: true
+        }
+
         fun getInstance(context: Context): SandboxedClipboardManager {
-            return instance ?: synchronized(this) {
+            val manager = instance ?: synchronized(this) {
                 instance ?: SandboxedClipboardManager(context.applicationContext).also {
                     instance = it
                 }
             }
+            if (!manager.isHistoryLoaded) manager.reloadAfterUnlock()
+            return manager
         }
     }
 }
