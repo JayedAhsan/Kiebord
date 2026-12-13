@@ -57,6 +57,7 @@ import com.codepotro.borno.feature.ime.ui.floating.FloatingCornerResizers
 import com.codepotro.borno.feature.ime.ui.floating.FloatingLandingHintRect
 import com.codepotro.borno.feature.ime.ui.floating.FloatingMoveHandleBar
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.ui.res.painterResource
 import com.codepotro.borno.feature.ime.R
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import com.codepotro.borno.theme.ResolvedKeyVisual
@@ -96,6 +98,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +116,7 @@ import com.codepotro.borno.common.model.ShiftState
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
 import com.codepotro.borno.feature.ime.gesture.KeyCentroid
+import com.codepotro.borno.feature.ime.screenshot.RecentScreenshotManager
 import com.codepotro.borno.feature.ime.ui.clipboard.ClipboardPanelView
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiPanelView
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiRowBar
@@ -130,6 +134,7 @@ import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelVie
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionLongPressDialog
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionStripView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -207,6 +212,7 @@ fun KeyboardRootView(
     layout: KeyboardLayoutDef,
     primaryAlphaLayout: KeyboardLayoutDef = layout,
     isEmailField: Boolean = false,
+    isPasswordField: Boolean = false,
     isIncognitoMode: Boolean = false,
     shiftState: ShiftState,
     isBornoEasyKarMode: Boolean = false,
@@ -229,6 +235,11 @@ fun KeyboardRootView(
     onSetMapping: (String) -> Unit = {},
     clipboardManager: SandboxedClipboardManager? = null,
     onPasteClip: (String) -> Unit = {},
+    recentScreenshotManager: RecentScreenshotManager? = null,
+    onScreenshotTap: () -> Unit = {},
+    onScreenshotItemTap: (com.codepotro.borno.feature.ime.screenshot.RecentScreenshot) -> Unit = {},
+    showRecentScreenshot: Boolean = false,
+    clipboardScreenshotCount: Int = 5,
     onOpenClipboardSettings: () -> Unit = {},
     lastDeletedBatch: String? = null,
     onGestureCommit: (List<Offset>, List<KeyCentroid>, Float) -> Unit = { _, _, _ -> },
@@ -1294,7 +1305,11 @@ fun KeyboardRootView(
                 onClose = { isClipboardOpen = false },
                 height = toolbarHeight + keyboardContentHeight,
                 modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset),
-                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) }
+                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) },
+                screenshots = if (showRecentScreenshot && !isPasswordField && !isIncognitoMode) {
+                    recentScreenshotManager?.clipboardScreenshots ?: emptyList()
+                } else emptyList(),
+                onScreenshotClick = { shot -> onScreenshotItemTap(shot) }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(
@@ -1504,6 +1519,70 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
+                    } else if (!isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen &&
+                        !isPasswordField && !isIncognitoMode && showRecentScreenshot &&
+                        recentScreenshotManager?.pendingScreenshot != null
+                    ) {
+                        // Recent screenshot pill: tap to insert/send, X to dismiss for good.
+                        val screenshot = recentScreenshotManager!!.pendingScreenshot!!
+                        val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
+                        val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable { onScreenshotTap() }
+                                    .padding(start = 2.dp, end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val thumb = screenshot.thumbnail
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = "Recent screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(pillHeight - 4.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                    )
+                                }
+                                Text(
+                                    text = "Screenshot",
+                                    color = colorScheme.effectiveToolbarForeground,
+                                    fontSize = pillFontSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable { recentScreenshotManager?.dismiss() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss screenshot",
+                                    tint = colorScheme.effectiveToolbarForeground,
+                                    modifier = Modifier.size((16 * scaleFactor).coerceIn(12f, 20f).dp)
+                                )
+                            }
+                        }
+                        if (trailingBalanceWidth > 0.dp) {
+                            Spacer(modifier = Modifier.width(trailingBalanceWidth))
+                        }
                     } else if (!isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && (quickPasteClip != null || undoActionPillState != null)) {
                         val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
                         val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
