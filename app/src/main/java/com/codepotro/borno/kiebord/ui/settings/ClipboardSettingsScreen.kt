@@ -182,7 +182,7 @@ fun ClipboardSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (allClips.isEmpty()) "No saved clips" else "${allClips.size} clips saved",
+                        text = if (allClips.isEmpty()) "No saved clips" else "${allClips.size} ${if (allClips.size == 1) "clip" else "clips"} saved",
                         color = colors.textSecondary,
                         fontSize = 13.sp
                     )
@@ -206,12 +206,17 @@ fun ClipboardSettingsScreen(
             border = BorderStroke(1.dp, colors.cardBorder)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { setAutoDelete(!autoDeleteEnabled) }
+                        .padding(horizontal = 18.dp)
+                        .padding(
+                            top = 16.dp,
+                            bottom = if (autoDeleteEnabled) 14.dp else 16.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -259,7 +264,8 @@ fun ClipboardSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 14.dp)
+                            .padding(horizontal = 18.dp)
+                            .padding(bottom = 16.dp)
                     ) {
                         HorizontalDivider(
                             color = colors.divider,
