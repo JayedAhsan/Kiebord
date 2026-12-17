@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class LayoutItemMeta(
     val id: String,
     val name: String,
-    val displayName: String = name,
+    val displayName: String? = name,
     val language: String,
     val direction: String,
     val isCustom: Boolean,

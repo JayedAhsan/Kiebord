@@ -1,5 +1,6 @@
 package com.codepotro.borno.kiebord
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -17,8 +18,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,15 +28,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Typography
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.text.TextStyle
-import com.codepotro.borno.theme.KeyboardFontFamily
-import com.codepotro.borno.theme.KiebordTypography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,47 +43,49 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import com.codepotro.borno.kiebord.ui.onboarding.OnboardingScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.codepotro.borno.kiebord.ui.settings.AboutScreen
-import com.codepotro.borno.kiebord.ui.settings.AppearanceThemesScreen
-import com.codepotro.borno.kiebord.ui.settings.BackupRestoreScreen
-import com.codepotro.borno.kiebord.ui.settings.ClipboardSettingsScreen
-import com.codepotro.borno.kiebord.ui.settings.ClipboardManagerScreen
-import com.codepotro.borno.kiebord.ui.settings.CorrectionsSuggestionsScreen
-import com.codepotro.borno.kiebord.ui.settings.PersonalDictionaryScreen
-import com.codepotro.borno.kiebord.ui.settings.DarkSettingsColors
-import com.codepotro.borno.kiebord.ui.settings.KeyboardLayoutsScreen
-import com.codepotro.borno.kiebord.ui.settings.LanguageExtensionsScreen
-import com.codepotro.borno.kiebord.ui.settings.LightSettingsColors
-import com.codepotro.borno.kiebord.ui.settings.LocalSettingsColors
-import com.codepotro.borno.kiebord.ui.settings.PreferencesScreen
-import com.codepotro.borno.kiebord.ui.settings.SettingsMainScreen
-import com.codepotro.borno.kiebord.ui.settings.SettingsScreen
-import com.codepotro.borno.kiebord.ui.settings.SettingsUnifiedTopBar
-import com.codepotro.borno.kiebord.ui.settings.SmartGesturesScreen
-import com.codepotro.borno.kiebord.ui.settings.VoiceTypingScreen
-import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
+import androidx.lifecycle.lifecycleScope
 import com.codepotro.borno.data.dictionary.BornoSuggestionChoiceRepository
 import com.codepotro.borno.data.dictionary.PersonalDictionaryRepository
 import com.codepotro.borno.data.dictionary.UserDictionaryRepository
 import com.codepotro.borno.data.layout.LayoutRepository
 import com.codepotro.borno.data.prefs.KiebordPreferences
 import com.codepotro.borno.data.prefs.KiebordPreferencesRepository
-import kotlin.coroutines.cancellation.CancellationException
+import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
+import com.codepotro.borno.kiebord.ui.onboarding.OnboardingScreen
+import com.codepotro.borno.kiebord.ui.settings.AboutScreen
+import com.codepotro.borno.kiebord.ui.settings.AppearanceThemesScreen
+import com.codepotro.borno.kiebord.ui.settings.BackupRestoreScreen
+import com.codepotro.borno.kiebord.ui.settings.ClipboardManagerScreen
+import com.codepotro.borno.kiebord.ui.settings.ClipboardSettingsScreen
+import com.codepotro.borno.kiebord.ui.settings.CorrectionsSuggestionsScreen
+import com.codepotro.borno.kiebord.ui.settings.DarkSettingsColors
+import com.codepotro.borno.kiebord.ui.settings.KeyboardLayoutsScreen
+import com.codepotro.borno.kiebord.ui.settings.LanguageExtensionsScreen
+import com.codepotro.borno.kiebord.ui.settings.LightSettingsColors
+import com.codepotro.borno.kiebord.ui.settings.LocalSettingsColors
+import com.codepotro.borno.kiebord.ui.settings.PersonalDictionaryScreen
+import com.codepotro.borno.kiebord.ui.settings.PreferencesScreen
+import com.codepotro.borno.kiebord.ui.settings.SettingsMainScreen
+import com.codepotro.borno.kiebord.ui.settings.SettingsScreen
+import com.codepotro.borno.kiebord.ui.settings.SettingsUnifiedTopBar
+import com.codepotro.borno.kiebord.ui.settings.SmartGesturesScreen
+import com.codepotro.borno.kiebord.ui.settings.VoiceTypingScreen
+import com.codepotro.borno.theme.KeyboardFontFamily
+import com.codepotro.borno.theme.KiebordTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.lifecycle.lifecycleScope
+import kotlin.coroutines.cancellation.CancellationException
 
 class MainActivity : ComponentActivity() {
 
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var pendingDictionaryImportUri by mutableStateOf<android.net.Uri?>(null)
     private lateinit var preferencesRepo: KiebordPreferencesRepository
 
+    @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -121,6 +124,7 @@ class MainActivity : ComponentActivity() {
 
             val isDark = isSystemInDarkTheme()
             val settingsColors = if (isDark) DarkSettingsColors else LightSettingsColors
+            val snackbarHostState = remember { SnackbarHostState() }
 
             val view = LocalView.current
             if (!view.isInEditMode) {
@@ -158,9 +162,10 @@ class MainActivity : ComponentActivity() {
                     },
                     typography = KiebordTypography
                 ) {
-                    Surface(
+                    Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
+                        containerColor = MaterialTheme.colorScheme.background,
+                        snackbarHost = { SnackbarHost(snackbarHostState) }
                     ) {
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                             updateImeStatus()
@@ -176,6 +181,7 @@ class MainActivity : ComponentActivity() {
                         KiebordSettingsApp(
                             preferences = preferences,
                             preferencesRepo = preferencesRepo,
+                            snackbarHostState = snackbarHostState,
                             isImeEnabled = isImeEnabledState,
                             isImeSelected = isImeSelectedState,
                             navigationTarget = requestedNavigationTarget,
@@ -315,6 +321,7 @@ class MainActivity : ComponentActivity() {
 fun KiebordSettingsApp(
     preferences: KiebordPreferences,
     preferencesRepo: KiebordPreferencesRepository,
+    snackbarHostState: SnackbarHostState,
     isImeEnabled: Boolean,
     isImeSelected: Boolean,
     navigationTarget: String? = null,
@@ -436,6 +443,7 @@ fun KiebordSettingsApp(
     }
 
     val navigateBack: () -> Unit = {
+        snackbarHostState.currentSnackbarData?.dismiss()
         if (backStack.isNotEmpty()) {
             currentScreen = backStack.last()
             backStack = backStack.dropLast(1)
@@ -581,6 +589,7 @@ fun KiebordSettingsApp(
                     is SettingsScreen.KeyboardLayouts -> {
                         KeyboardLayoutsScreen(
                             preferences = preferences,
+                            snackbarHostState = snackbarHostState,
                             onUpdatePrimaryLayout = { layoutId ->
                                 scope.launch { preferencesRepo.updatePrimaryLayoutId(layoutId) }
                             },

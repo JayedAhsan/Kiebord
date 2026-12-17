@@ -1,8 +1,6 @@
 package com.codepotro.borno.kiebord.ui.settings
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -40,16 +38,15 @@ import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +54,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,9 +90,10 @@ import com.codepotro.borno.data.layout.LayoutRepository
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.data.prefs.KiebordPreferences
 import com.codepotro.borno.theme.KeyboardColorScheme
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private data class LayoutCardData(
     val id: String,
@@ -130,6 +129,7 @@ private fun resolveLanguageTitle(langCode: String, cards: List<LayoutCardData>, 
 @Composable
 fun KeyboardLayoutsScreen(
     preferences: KiebordPreferences,
+    snackbarHostState: SnackbarHostState,
     onUpdatePrimaryLayout: (String) -> Unit,
     onToggleLayoutEnabled: (String, Boolean) -> Unit,
     onReorderEnabledLayouts: (List<String>) -> Unit = {},
@@ -138,6 +138,7 @@ fun KeyboardLayoutsScreen(
     onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val layoutRepo = remember(context) { LayoutRepository.getInstance(context) }
     val languagePackRepo = remember(context) { LanguagePackRepository.getInstance(context) }
     var reloadTrigger by remember { mutableStateOf(0) }
@@ -349,6 +350,20 @@ fun KeyboardLayoutsScreen(
                 Toast.LENGTH_SHORT
             ).show()
         } else {
+            if (currentlyEnabled) {
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Removed '${card.name}'",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Short
+                    )
+
+                    if (result == SnackbarResult.ActionPerformed) {
+                        onToggleLayoutEnabled(card.id, true)
+                    }
+                }
+            }
             onToggleLayoutEnabled(card.id, !currentlyEnabled)
         }
     }
