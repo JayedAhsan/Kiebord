@@ -212,4 +212,13 @@ class KiebordPreferencesTest {
         assertEquals(0, enabled.screenshotPillDurationSec)
         assertEquals(10, enabled.clipboardScreenshotCount)
     }
+
+    @Test
+    fun testScreenshotPillFloatingDefaultAndMutation() {
+        val prefs = KiebordPreferences()
+        assertEquals(true, prefs.screenshotPillFloating)
+
+        val toolbarPrefs = prefs.copy(screenshotPillFloating = false)
+        assertEquals(false, toolbarPrefs.screenshotPillFloating)
+    }
 }

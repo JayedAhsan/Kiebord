@@ -454,6 +454,52 @@ fun ClipboardSettingsScreen(
                 if (screenshotEnabled) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
+                        text = "Screenshot pill position",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Floating sits above the keyboard so the toolbar stays visible; Toolbar keeps it in the toolbar row",
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.iconBackground)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(true to "Floating", false to "Toolbar").forEach { (floating, label) ->
+                            val selected = preferencesState.screenshotPillFloating == floating
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) colors.accent else Color.Transparent)
+                                    .clickable {
+                                        scope.launch { preferencesRepo.updateScreenshotPillFloating(floating) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) Color.White else colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
                         text = "Screenshot pill stays for",
                         color = colors.textPrimary,
                         fontSize = 14.sp,

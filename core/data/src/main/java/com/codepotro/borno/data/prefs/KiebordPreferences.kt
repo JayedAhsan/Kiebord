@@ -96,6 +96,9 @@ data class KiebordPreferences(
     val screenshotPillDurationSec: Int = 15,
     // Screenshots shown in the clipboard panel. Default 5.
     val clipboardScreenshotCount: Int = 5,
+    // Screenshot pill placement: true = floats above the keyboard
+    // (toolbar stays visible), false = inside the toolbar row.
+    val screenshotPillFloating: Boolean = true,
 
     // Layout-specific dynamic extra row overrides ("${layoutId}_${rowId}" -> Boolean)
     val extraRowOverrides: Map<String, Boolean> = emptyMap(),

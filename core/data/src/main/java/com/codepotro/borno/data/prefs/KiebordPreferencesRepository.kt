@@ -233,6 +233,7 @@ class KiebordPreferencesRepository private constructor(
         val SHOW_RECENT_SCREENSHOT = booleanPreferencesKey("pref_show_recent_screenshot")
         val SCREENSHOT_PILL_DURATION_SEC = intPreferencesKey("pref_screenshot_pill_duration_sec")
         val CLIPBOARD_SCREENSHOT_COUNT = intPreferencesKey("pref_clipboard_screenshot_count")
+        val SCREENSHOT_PILL_FLOATING = booleanPreferencesKey("pref_screenshot_pill_floating")
         val SETUP_COMPLETED = booleanPreferencesKey("pref_setup_completed")
 
         val IS_FLOATING_MODE = booleanPreferencesKey("pref_is_floating_mode")
@@ -380,6 +381,7 @@ class KiebordPreferencesRepository private constructor(
                 showRecentScreenshot = prefs[PreferencesKeys.SHOW_RECENT_SCREENSHOT] ?: fastCache.getBoolean("show_recent_screenshot", false),
                 screenshotPillDurationSec = prefs[PreferencesKeys.SCREENSHOT_PILL_DURATION_SEC] ?: 15,
                 clipboardScreenshotCount = prefs[PreferencesKeys.CLIPBOARD_SCREENSHOT_COUNT] ?: 5,
+                screenshotPillFloating = prefs[PreferencesKeys.SCREENSHOT_PILL_FLOATING] ?: true,
                 extraRowOverrides = run {
                     val overrides = mutableMapOf<String, Boolean>()
                     for ((key, value) in prefs.asMap()) {
@@ -814,6 +816,10 @@ class KiebordPreferencesRepository private constructor(
 
     suspend fun updateClipboardScreenshotCount(count: Int) {
         context.kiebordDataStore.edit { it[PreferencesKeys.CLIPBOARD_SCREENSHOT_COUNT] = count.coerceIn(1, 15) }
+    }
+
+    suspend fun updateScreenshotPillFloating(floating: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.SCREENSHOT_PILL_FLOATING] = floating }
     }
 
     suspend fun updateOnboardingLayouts(enabledLayouts: Set<String>, primaryLayoutId: String) {

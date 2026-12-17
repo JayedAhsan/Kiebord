@@ -656,6 +656,7 @@ class KiebordService : InputMethodService() {
     }
 
     private var floatingTouchableRegionInWindow by mutableStateOf<android.graphics.Region?>(null)
+    private var screenshotPillRegionInWindow: android.graphics.Region? = null
 
     private fun resolveNavigationBarColor(): Color {
         val fallback = colorScheme.containerBackground.copy(alpha = 1f)
@@ -802,7 +803,20 @@ class KiebordService : InputMethodService() {
             val keyboardTopInWindow = headroomPx.coerceIn(0, decorHeight)
             outInsets.contentTopInsets = keyboardTopInWindow
             outInsets.visibleTopInsets = keyboardTopInWindow
-            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            val pillRegion = screenshotPillRegionInWindow
+            if (pillRegion != null && !pillRegion.isEmpty) {
+                // Floating screenshot pill sits in the headroom above
+                // the content top; without its rect here taps would
+                // pass through to the app. The rest of the headroom
+                // stays pass-through.
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                outInsets.touchableRegion.set(
+                    0, keyboardTopInWindow, decorView.width, decorHeight
+                )
+                outInsets.touchableRegion.op(pillRegion, android.graphics.Region.Op.UNION)
+            } else {
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            }
         }
     }
 
@@ -964,6 +978,17 @@ class KiebordService : InputMethodService() {
                     showRecentScreenshot = preferencesState.showRecentScreenshot &&
                         !InputModeResolver.isPasswordField(currentEditorInfoState),
                     clipboardScreenshotCount = preferencesState.clipboardScreenshotCount,
+                    screenshotPillFloating = preferencesState.screenshotPillFloating,
+                    onScreenshotPillRegionChanged = { region ->
+                        // Only the appear/disappear transition requests
+                        // layout; bounds updates are stored for the next
+                        // natural insets pass (anti layout-loop guard).
+                        val wasShowing = screenshotPillRegionInWindow != null
+                        screenshotPillRegionInWindow = region
+                        if (wasShowing != (region != null)) {
+                            window?.window?.decorView?.requestLayout()
+                        }
+                    },
                     onPasteClip = { clipText ->
                         val ic = currentInputConnection
                         finishComposing()
