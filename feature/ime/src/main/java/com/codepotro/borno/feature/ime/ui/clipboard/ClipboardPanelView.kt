@@ -93,6 +93,11 @@ fun ClipboardPanelView(
     onSyncRequest: (() -> Unit)? = null,
     screenshots: List<com.codepotro.borno.feature.ime.screenshot.RecentScreenshot> = emptyList(),
     onScreenshotClick: (com.codepotro.borno.feature.ime.screenshot.RecentScreenshot) -> Unit = {},
+    // Recent-screenshot feature ON but Photos permission missing:
+    // show an in-panel Allow card (first tap also auto-asks).
+    showPhotoPermissionCard: Boolean = false,
+    photoPermissionPartial: Boolean = false,
+    onRequestPhotoPermission: () -> Unit = {},
     scrollPositionStore: ClipboardScrollPositionStore = ClipboardScrollPositionStore.Default
 ) {
     LaunchedEffect(Unit) {
@@ -284,7 +289,9 @@ fun ClipboardPanelView(
             Spacer(modifier = Modifier.height(4.dp))
 
             // 2. Main Content: 2-column Staggered Grid (Recent above Pinned)
-            if (clips.isEmpty() && screenshots.isEmpty()) {
+            if (clips.isEmpty() && screenshots.isEmpty() &&
+                !(showPhotoPermissionCard && currentFilter == ClipboardFilter.ALL)
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -317,9 +324,12 @@ fun ClipboardPanelView(
                     } else {
                         ClipboardScrollPositionStore.FILTER_ALL
                     }
-                    val screenshotGridItems = if (
+                    val screenshotGridItems = (if (
                         currentFilter == ClipboardFilter.ALL && screenshots.isNotEmpty()
-                    ) 2 else 0
+                    ) 2 else 0) + (if (
+                        showPhotoPermissionCard &&
+                        currentFilter == ClipboardFilter.ALL
+                    ) 1 else 0)
                     val totalGridItems = screenshotGridItems +
                         ClipboardScrollPositionStore.computeGridItemCount(
                             showRecentSection = currentFilter == ClipboardFilter.ALL,
@@ -360,6 +370,16 @@ fun ClipboardPanelView(
                         verticalItemSpacing = gridSpacing,
                         contentPadding = PaddingValues(bottom = 8.dp, top = 2.dp)
                     ) {
+                        if (showPhotoPermissionCard &&
+                            currentFilter == ClipboardFilter.ALL
+                        ) {
+                            item(key = "photo-permission", span = StaggeredGridItemSpan.FullLine) {
+                                PhotoPermissionCard(
+                                    partial = photoPermissionPartial,
+                                    onAllow = onRequestPhotoPermission
+                                )
+                            }
+                        }
                         // Recent screenshots first (opt-in feature; empty when off)
                         if (currentFilter == ClipboardFilter.ALL && screenshots.isNotEmpty()) {
                             item(key = "header_screenshots", span = StaggeredGridItemSpan.FullLine) {
@@ -719,6 +739,47 @@ private fun ClipboardCard(
     }
 }
 
+@Composable
+private fun PhotoPermissionCard(partial: Boolean, onAllow: () -> Unit) {
+    val colorScheme = KiebordTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colorScheme.keyBackground)
+            .border(BorderStroke(1.dp, Color(0x18FFFFFF)), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (partial)
+                "Photos access is limited \u2014 choose \"Allow all\" to show recent screenshots"
+            else
+                "Allow Photos access to show recent screenshots here",
+            color = colorScheme.keyForeground,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(colorScheme.accentColor)
+                .clickable { onAllow() }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Allow",
+                color = colorScheme.actionKeyForeground,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
 /** Square (1:1) screenshot card in the clipboard grid, Gboard style. */
 @Composable
 private fun ScreenshotCard(
@@ -744,6 +805,9 @@ private fun ScreenshotCard(
                 contentDescription = "Screenshot, tap to paste",
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                // Sharp square thumbnail (512px crop): Medium
+                // filtering + mipmaps instead of bilinear blur.
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

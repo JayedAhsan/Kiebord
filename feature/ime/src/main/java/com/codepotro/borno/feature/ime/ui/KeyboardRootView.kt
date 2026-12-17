@@ -740,6 +740,16 @@ fun KeyboardRootView(
     var isClipboardOpen by remember { mutableStateOf(false) }
     var undoActionPillState by remember { mutableStateOf<UndoRedoPillState?>(null) }
     val quickPasteClip = clipboardManager?.quickPasteClip
+    // Screenshot pill auto-hide pauses while a panel covers it:
+    // expiry dismisses for good, so timing out unseen behind
+    // clipboard/tools/emoji would lose the pill permanently.
+    val screenshotPillCovered = isClipboardOpen || isEmojiOpen ||
+        isTextEditOpen || isToolsDrawerOpen || isResizerOpen ||
+        isToolbarOptionsVisible || isLanguagePickerOpen ||
+        voiceInputState is VoiceInputState.Listening
+    LaunchedEffect(screenshotPillCovered) {
+        recentScreenshotManager?.setPillVisible(!screenshotPillCovered)
+    }
 
     LaunchedEffect(quickPasteClip) {
         if (quickPasteClip != null) {
@@ -1130,6 +1140,29 @@ fun KeyboardRootView(
                 isClipboardOpen = !isClipboardOpen
                 if (isClipboardOpen) {
                     clipboardManager?.syncFromSystemClipboard(context)
+                    recentScreenshotManager?.refreshClipboard(
+                        showRecentScreenshot && !isPasswordField && !isIncognitoMode,
+                        clipboardScreenshotCount
+                    )
+                    // First Clipboard tap asks for Photos permission
+                    // in place instead of sending the user to Settings.
+                    // Only when the feature is ON (opt-in unchanged),
+                    // never in sensitive fields, automatically once;
+                    // afterwards the panel Allow card retries.
+                    val shotManager = recentScreenshotManager
+                    if (showRecentScreenshot && !isPasswordField &&
+                        !isIncognitoMode && shotManager != null &&
+                        !shotManager.hasPermission() &&
+                        !shotManager.permissionAskedBefore()
+                    ) {
+                        shotManager.requestPermission(context) { granted ->
+                            if (granted) {
+                                shotManager.refreshClipboard(
+                                    true, clipboardScreenshotCount
+                                )
+                            }
+                        }
+                    }
                 }
             }
             ToolbarAction.FLOATING -> {
@@ -1320,7 +1353,28 @@ fun KeyboardRootView(
                 screenshots = if (showRecentScreenshot && !isPasswordField && !isIncognitoMode) {
                     recentScreenshotManager?.clipboardScreenshots ?: emptyList()
                 } else emptyList(),
-                onScreenshotClick = { shot -> onScreenshotItemTap(shot) }
+                onScreenshotClick = { shot -> onScreenshotItemTap(shot) },
+                showPhotoPermissionCard = showRecentScreenshot &&
+                    !isPasswordField && !isIncognitoMode &&
+                    recentScreenshotManager != null &&
+                    !recentScreenshotManager.photoPermissionGranted,
+                photoPermissionPartial =
+                    recentScreenshotManager?.photoPermissionPartial ?: false,
+                onRequestPhotoPermission = {
+                    recentScreenshotManager?.requestPermission(context) { granted ->
+                        if (granted) {
+                            recentScreenshotManager.refreshClipboard(
+                                true, clipboardScreenshotCount
+                            )
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Photos permission needed \u2014 choose \"Allow all\"",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(
@@ -1495,6 +1549,115 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
+                    } else if (!screenshotPillFloats && !isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen &&
+                        !isPasswordField && !isIncognitoMode && showRecentScreenshot &&
+                        recentScreenshotManager?.pendingScreenshot != null
+                    ) {
+                        // Recent screenshot pill in the toolbar row (Toolbar
+                        // setting, landscape and floating-keyboard fallback):
+                        // middle tools hide while it shows and return after.
+                        // Tap inserts/sends, X dismisses for good.
+                        val screenshot = recentScreenshotManager!!.pendingScreenshot!!
+                        val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
+                        val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable { onScreenshotTap() }
+                                    .padding(start = 2.dp, end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val thumb = screenshot.thumbnail
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = "Recent screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                                        modifier = Modifier
+                                            .size(pillHeight - 4.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                    )
+                                }
+                                Text(
+                                    text = "Screenshot",
+                                    color = colorScheme.effectiveToolbarForeground,
+                                    fontSize = pillFontSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            // Copied-text pill beside the screenshot pill:
+                            // both show together, copy text ellipsizes to
+                            // fit the remaining row width.
+                            if (quickPasteClip != null) {
+                                val textToPaste = quickPasteClip.text
+                                val ellipsized = if (textToPaste.length > 20) textToPaste.take(20) + "\u2026" else textToPaste
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .height(pillHeight)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.keyBackground)
+                                        .clickable {
+                                            onPasteClip(textToPaste)
+                                            clipboardManager?.clearQuickPaste()
+                                        }
+                                        .padding(horizontal = (14 * scaleFactor).coerceIn(8f, 16f).dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                                        contentDescription = "Quick paste",
+                                        tint = colorScheme.effectiveToolbarForeground,
+                                        modifier = Modifier.size((18 * scaleFactor).coerceIn(12f, 20f).dp)
+                                    )
+                                    Text(
+                                        text = ellipsized,
+                                        color = colorScheme.effectiveToolbarForeground,
+                                        fontSize = pillFontSize,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable {
+                                        // One cross clears the whole row:
+                                        // screenshot pill AND copy pill.
+                                        recentScreenshotManager?.dismiss()
+                                        clipboardManager?.clearQuickPaste()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss screenshot and copied text",
+                                    tint = colorScheme.effectiveToolbarForeground,
+                                    modifier = Modifier.size((16 * scaleFactor).coerceIn(12f, 20f).dp)
+                                )
+                            }
+                        }
+                        if (trailingBalanceWidth > 0.dp) {
+                            Spacer(modifier = Modifier.width(trailingBalanceWidth))
+                        }
                     } else if (displayedSuggestions.isNotEmpty() && !isToolbarOptionsVisible && !isToolsDrawerOpen) {
                         SuggestionStripView(
                             candidates = displayedSuggestions,
@@ -1530,70 +1693,6 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
-                    } else if (!screenshotPillFloats && !isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen &&
-                        !isPasswordField && !isIncognitoMode && showRecentScreenshot &&
-                        recentScreenshotManager?.pendingScreenshot != null
-                    ) {
-                        // Recent screenshot pill: tap to insert/send, X to dismiss for good.
-                        val screenshot = recentScreenshotManager!!.pendingScreenshot!!
-                        val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
-                        val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .height(pillHeight)
-                                    .clip(CircleShape)
-                                    .background(colorScheme.keyBackground)
-                                    .clickable { onScreenshotTap() }
-                                    .padding(start = 2.dp, end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val thumb = screenshot.thumbnail
-                                if (thumb != null) {
-                                    Image(
-                                        bitmap = thumb.asImageBitmap(),
-                                        contentDescription = "Recent screenshot",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(pillHeight - 4.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                    )
-                                }
-                                Text(
-                                    text = "Screenshot",
-                                    color = colorScheme.effectiveToolbarForeground,
-                                    fontSize = pillFontSize,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(pillHeight)
-                                    .clip(CircleShape)
-                                    .background(colorScheme.keyBackground)
-                                    .clickable { recentScreenshotManager?.dismiss() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Dismiss screenshot",
-                                    tint = colorScheme.effectiveToolbarForeground,
-                                    modifier = Modifier.size((16 * scaleFactor).coerceIn(12f, 20f).dp)
-                                )
-                            }
-                        }
-                        if (trailingBalanceWidth > 0.dp) {
-                            Spacer(modifier = Modifier.width(trailingBalanceWidth))
-                        }
                     } else if (!isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && (quickPasteClip != null || undoActionPillState != null)) {
                         val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
                         val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
@@ -4210,6 +4309,7 @@ private fun FloatingScreenshotPillGate(
                     bitmap = thumb.asImageBitmap(),
                     contentDescription = "Recent screenshot",
                     contentScale = ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
                     modifier = Modifier
                         .size(pillHeight - 4.dp)
                         .clip(RoundedCornerShape(7.dp))

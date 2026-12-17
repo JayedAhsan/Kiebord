@@ -310,6 +310,7 @@ class KiebordService : InputMethodService() {
     private lateinit var clipboardManager: SandboxedClipboardManager
     private lateinit var recentScreenshotManager: RecentScreenshotManager
     private var prevShowRecentScreenshot: Boolean? = null
+    private var prevScreenshotPillDurationSec: Int? = null
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         clipboardManager.syncFromSystemClipboard(this, forceNotify = true)
     }
@@ -592,6 +593,15 @@ class KiebordService : InputMethodService() {
             }
         }
         prevShowRecentScreenshot = prefs.showRecentScreenshot
+        if (::recentScreenshotManager.isInitialized &&
+            prevScreenshotPillDurationSec != null &&
+            prevScreenshotPillDurationSec != prefs.screenshotPillDurationSec
+        ) {
+            // Live duration change restarts a showing pill's
+            // auto-hide on the new duration.
+            recentScreenshotManager.updatePillDuration(prefs.screenshotPillDurationSec)
+        }
+        prevScreenshotPillDurationSec = prefs.screenshotPillDurationSec
         clipboardManager.updateAutoDeletePolicy(
             enabled = prefs.autoDeleteRecentClips,
             durationHours = prefs.autoDeleteRecentClipsDurationHours
