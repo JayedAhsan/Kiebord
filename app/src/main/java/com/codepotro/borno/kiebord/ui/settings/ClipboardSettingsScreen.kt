@@ -2,9 +2,14 @@ package com.codepotro.borno.kiebord.ui.settings
 
 import android.content.ClipData
 import android.content.ClipboardManager as AndroidClipboardManager
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,6 +24,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +55,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +87,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,6 +150,45 @@ fun ClipboardSettingsScreen(
             scope.launch { preferencesRepo.updateAutoDeleteRecentClipsDurationHours(clamped) }
         }
         clipboardManager.updateAutoDeletePolicy(autoDeleteEnabled, clamped)
+    }
+
+    // Recent screenshot pill (opt-in, local-only). Needs the Photos permission
+    // with "Allow all" — partial ("Select photos") access hides new screenshots.
+    val screenshotEnabled = preferences?.showRecentScreenshot ?: preferencesState.showRecentScreenshot
+    val screenshotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    var hasPhotoPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, screenshotPermission) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasPhotoPermission =
+            ContextCompat.checkSelfPermission(context, screenshotPermission) ==
+                PackageManager.PERMISSION_GRANTED
+    }
+    val photoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPhotoPermission = granted
+        if (!granted) {
+            Toast.makeText(
+                context,
+                "Photos permission needed — choose \"Allow all\"",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun setShowRecentScreenshot(enabled: Boolean) {
+        scope.launch { preferencesRepo.updateShowRecentScreenshot(enabled) }
+        if (enabled && !hasPhotoPermission) {
+            photoPermissionLauncher.launch(screenshotPermission)
+        }
     }
 
     val allClips = clipboardManager.clips
@@ -321,6 +371,212 @@ fun ClipboardSettingsScreen(
                             Text(text = "24h", color = colors.textSecondary, fontSize = 11.sp)
                             Text(text = "48h", color = colors.textSecondary, fontSize = 11.sp)
                         }
+                    }
+                }
+            }
+        }
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp)),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.cardBackground),
+            border = BorderStroke(1.dp, colors.cardBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Screenshot,
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
+                        Text(
+                            text = "Show Recent Screenshot",
+                            color = colors.textPrimary,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                screenshotEnabled && !hasPhotoPermission ->
+                                    "Photos permission missing — tap Grant and choose \"Allow all\" so new screenshots can be found"
+                                screenshotEnabled ->
+                                    "Latest screenshot (last hour) shows above the keyboard — tap it to send. Stays on this phone only"
+                                else ->
+                                    "After a screenshot, show it above the keyboard to send in one tap. Stays on this phone only"
+                            },
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    Switch(
+                        checked = screenshotEnabled,
+                        onCheckedChange = { isChecked -> setShowRecentScreenshot(isChecked) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accent,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.iconBackground
+                        )
+                    )
+                }
+
+                if (screenshotEnabled && !hasPhotoPermission) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = { photoPermissionLauncher.launch(screenshotPermission) },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
+                    ) {
+                        Text(text = "Grant Photos Permission", color = Color.White)
+                    }
+                }
+
+                if (screenshotEnabled) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Screenshot pill position",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Floating sits above the keyboard so the toolbar stays visible; Toolbar keeps it in the toolbar row",
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.iconBackground)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(true to "Floating", false to "Toolbar").forEach { (floating, label) ->
+                            val selected = preferencesState.screenshotPillFloating == floating
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) colors.accent else Color.Transparent)
+                                    .clickable {
+                                        scope.launch { preferencesRepo.updateScreenshotPillFloating(floating) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) Color.White else colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Screenshot pill stays for",
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(5 to "5s", 10 to "10s", 15 to "15s", 30 to "30s", 60 to "60s", 0 to "Until dismissed")
+                            .forEach { (sec, label) ->
+                                val selected = preferencesState.screenshotPillDurationSec == sec
+                                Box(
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) colors.accent else colors.iconBackground)
+                                        .clickable {
+                                            scope.launch { preferencesRepo.updateScreenshotPillDurationSec(sec) }
+                                        }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color.White else colors.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Screenshots in clipboard",
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = preferencesState.clipboardScreenshotCount.toString(),
+                            color = colors.accent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Slider(
+                        value = preferencesState.clipboardScreenshotCount.toFloat(),
+                        onValueChange = { v ->
+                            scope.launch {
+                                preferencesRepo.updateClipboardScreenshotCount(v.toInt().coerceIn(1, 15))
+                            }
+                        },
+                        valueRange = 1f..15f,
+                        steps = 13,
+                        colors = SliderDefaults.colors(
+                            thumbColor = colors.accent,
+                            activeTrackColor = colors.accent,
+                            inactiveTrackColor = colors.iconBackground
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("1", color = colors.textSecondary, fontSize = 11.sp)
+                        Text("Default 5", color = colors.textSecondary, fontSize = 11.sp)
+                        Text("15", color = colors.textSecondary, fontSize = 11.sp)
                     }
                 }
             }

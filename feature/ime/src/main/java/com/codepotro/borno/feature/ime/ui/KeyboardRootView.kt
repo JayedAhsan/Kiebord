@@ -57,6 +57,9 @@ import com.codepotro.borno.feature.ime.ui.floating.FloatingCornerResizers
 import com.codepotro.borno.feature.ime.ui.floating.FloatingLandingHintRect
 import com.codepotro.borno.feature.ime.ui.floating.FloatingMoveHandleBar
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.ui.res.painterResource
 import com.codepotro.borno.feature.ime.R
@@ -68,12 +71,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import com.codepotro.borno.theme.ResolvedKeyVisual
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -96,6 +102,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +120,7 @@ import com.codepotro.borno.common.model.ShiftState
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
 import com.codepotro.borno.feature.ime.gesture.KeyCentroid
+import com.codepotro.borno.feature.ime.screenshot.RecentScreenshotManager
 import com.codepotro.borno.feature.ime.ui.clipboard.ClipboardPanelView
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiPanelView
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiRowBar
@@ -130,6 +138,7 @@ import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelVie
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionLongPressDialog
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionStripView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -207,6 +216,7 @@ fun KeyboardRootView(
     layout: KeyboardLayoutDef,
     primaryAlphaLayout: KeyboardLayoutDef = layout,
     isEmailField: Boolean = false,
+    isPasswordField: Boolean = false,
     isIncognitoMode: Boolean = false,
     shiftState: ShiftState,
     isBornoEasyKarMode: Boolean = false,
@@ -229,6 +239,13 @@ fun KeyboardRootView(
     onSetMapping: (String) -> Unit = {},
     clipboardManager: SandboxedClipboardManager? = null,
     onPasteClip: (String) -> Unit = {},
+    recentScreenshotManager: RecentScreenshotManager? = null,
+    onScreenshotTap: () -> Unit = {},
+    onScreenshotItemTap: (com.codepotro.borno.feature.ime.screenshot.RecentScreenshot) -> Unit = {},
+    showRecentScreenshot: Boolean = false,
+    clipboardScreenshotCount: Int = 5,
+    screenshotPillFloating: Boolean = true,
+    onScreenshotPillRegionChanged: ((android.graphics.Region?) -> Unit)? = null,
     onOpenClipboardSettings: () -> Unit = {},
     lastDeletedBatch: String? = null,
     onGestureCommit: (List<Offset>, List<KeyCentroid>, Float) -> Unit = { _, _, _ -> },
@@ -580,6 +597,11 @@ fun KeyboardRootView(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val screenHeightDp = configuration.screenHeightDp.dp
     val popupHeadroomDp = if (!enablePopupHeadroom || isFloating) 0.dp else if (isLandscape) 28.dp else 56.dp
+    // Floating screenshot pill needs the popup headroom above the
+    // keyboard; landscape (28dp headroom) and floating-keyboard mode
+    // fall back to the toolbar pill.
+    val screenshotPillFloats = screenshotPillFloating && !isLandscape &&
+        !isFloating && popupHeadroomDp > 0.dp
 
     val activeInitialFloatingWidth = if (isLandscape) floatingWidthLandscapeDp.dp else floatingWidthPortraitDp.dp
     val activeInitialFloatingHeightScale = if (isLandscape) floatingHeightScaleLandscape else floatingHeightScalePortrait
@@ -718,6 +740,16 @@ fun KeyboardRootView(
     var isClipboardOpen by remember { mutableStateOf(false) }
     var undoActionPillState by remember { mutableStateOf<UndoRedoPillState?>(null) }
     val quickPasteClip = clipboardManager?.quickPasteClip
+    // Screenshot pill auto-hide pauses while a panel covers it:
+    // expiry dismisses for good, so timing out unseen behind
+    // clipboard/tools/emoji would lose the pill permanently.
+    val screenshotPillCovered = isClipboardOpen || isEmojiOpen ||
+        isTextEditOpen || isToolsDrawerOpen || isResizerOpen ||
+        isToolbarOptionsVisible || isLanguagePickerOpen ||
+        voiceInputState is VoiceInputState.Listening
+    LaunchedEffect(screenshotPillCovered) {
+        recentScreenshotManager?.setPillVisible(!screenshotPillCovered)
+    }
 
     LaunchedEffect(quickPasteClip) {
         if (quickPasteClip != null) {
@@ -1108,6 +1140,29 @@ fun KeyboardRootView(
                 isClipboardOpen = !isClipboardOpen
                 if (isClipboardOpen) {
                     clipboardManager?.syncFromSystemClipboard(context)
+                    recentScreenshotManager?.refreshClipboard(
+                        showRecentScreenshot && !isPasswordField && !isIncognitoMode,
+                        clipboardScreenshotCount
+                    )
+                    // First Clipboard tap asks for Photos permission
+                    // in place instead of sending the user to Settings.
+                    // Only when the feature is ON (opt-in unchanged),
+                    // never in sensitive fields, automatically once;
+                    // afterwards the panel Allow card retries.
+                    val shotManager = recentScreenshotManager
+                    if (showRecentScreenshot && !isPasswordField &&
+                        !isIncognitoMode && shotManager != null &&
+                        !shotManager.hasPermission() &&
+                        !shotManager.permissionAskedBefore()
+                    ) {
+                        shotManager.requestPermission(context) { granted ->
+                            if (granted) {
+                                shotManager.refreshClipboard(
+                                    true, clipboardScreenshotCount
+                                )
+                            }
+                        }
+                    }
                 }
             }
             ToolbarAction.FLOATING -> {
@@ -1294,7 +1349,32 @@ fun KeyboardRootView(
                 onClose = { isClipboardOpen = false },
                 height = toolbarHeight + keyboardContentHeight,
                 modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset),
-                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) }
+                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) },
+                screenshots = if (showRecentScreenshot && !isPasswordField && !isIncognitoMode) {
+                    recentScreenshotManager?.clipboardScreenshots ?: emptyList()
+                } else emptyList(),
+                onScreenshotClick = { shot -> onScreenshotItemTap(shot) },
+                showPhotoPermissionCard = showRecentScreenshot &&
+                    !isPasswordField && !isIncognitoMode &&
+                    recentScreenshotManager != null &&
+                    !recentScreenshotManager.photoPermissionGranted,
+                photoPermissionPartial =
+                    recentScreenshotManager?.photoPermissionPartial ?: false,
+                onRequestPhotoPermission = {
+                    recentScreenshotManager?.requestPermission(context) { granted ->
+                        if (granted) {
+                            recentScreenshotManager.refreshClipboard(
+                                true, clipboardScreenshotCount
+                            )
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Photos permission needed \u2014 choose \"Allow all\"",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(
@@ -1469,6 +1549,115 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
+                    } else if (!screenshotPillFloats && !isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen &&
+                        !isPasswordField && !isIncognitoMode && showRecentScreenshot &&
+                        recentScreenshotManager?.pendingScreenshot != null
+                    ) {
+                        // Recent screenshot pill in the toolbar row (Toolbar
+                        // setting, landscape and floating-keyboard fallback):
+                        // middle tools hide while it shows and return after.
+                        // Tap inserts/sends, X dismisses for good.
+                        val screenshot = recentScreenshotManager!!.pendingScreenshot!!
+                        val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
+                        val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable { onScreenshotTap() }
+                                    .padding(start = 2.dp, end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val thumb = screenshot.thumbnail
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = "Recent screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                                        modifier = Modifier
+                                            .size(pillHeight - 4.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                    )
+                                }
+                                Text(
+                                    text = "Screenshot",
+                                    color = colorScheme.effectiveToolbarForeground,
+                                    fontSize = pillFontSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            // Copied-text pill beside the screenshot pill:
+                            // both show together, copy text ellipsizes to
+                            // fit the remaining row width.
+                            if (quickPasteClip != null) {
+                                val textToPaste = quickPasteClip.text
+                                val ellipsized = if (textToPaste.length > 20) textToPaste.take(20) + "\u2026" else textToPaste
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .height(pillHeight)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.keyBackground)
+                                        .clickable {
+                                            onPasteClip(textToPaste)
+                                            clipboardManager?.clearQuickPaste()
+                                        }
+                                        .padding(horizontal = (14 * scaleFactor).coerceIn(8f, 16f).dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                                        contentDescription = "Quick paste",
+                                        tint = colorScheme.effectiveToolbarForeground,
+                                        modifier = Modifier.size((18 * scaleFactor).coerceIn(12f, 20f).dp)
+                                    )
+                                    Text(
+                                        text = ellipsized,
+                                        color = colorScheme.effectiveToolbarForeground,
+                                        fontSize = pillFontSize,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(pillHeight)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.keyBackground)
+                                    .clickable {
+                                        // One cross clears the whole row:
+                                        // screenshot pill AND copy pill.
+                                        recentScreenshotManager?.dismiss()
+                                        clipboardManager?.clearQuickPaste()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss screenshot and copied text",
+                                    tint = colorScheme.effectiveToolbarForeground,
+                                    modifier = Modifier.size((16 * scaleFactor).coerceIn(12f, 20f).dp)
+                                )
+                            }
+                        }
+                        if (trailingBalanceWidth > 0.dp) {
+                            Spacer(modifier = Modifier.width(trailingBalanceWidth))
+                        }
                     } else if (displayedSuggestions.isNotEmpty() && !isToolbarOptionsVisible && !isToolsDrawerOpen) {
                         SuggestionStripView(
                             candidates = displayedSuggestions,
@@ -2625,6 +2814,20 @@ fun KeyboardRootView(
                     .height(popupHeadroomDp)
             )
         }
+        FloatingScreenshotPillGate(
+            show = screenshotPillFloats && showRecentScreenshot &&
+                !isPasswordField && !isIncognitoMode &&
+                !isClipboardOpen && !isEmojiOpen && !isToolsDrawerOpen &&
+                !isTextEditOpen && moreKeysState == null &&
+                recentScreenshotManager?.pendingScreenshot != null,
+            hideInstantly = isPasswordField || isIncognitoMode,
+            thumbnail = recentScreenshotManager?.pendingScreenshot?.thumbnail,
+            scaleFactor = scaleFactor,
+            onTap = onScreenshotTap,
+            onDismiss = { recentScreenshotManager?.dismiss() },
+            onRegion = onScreenshotPillRegionChanged,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         if (!isFloating && isResizerOpen) {
             Spacer(
                 modifier = Modifier
@@ -3933,3 +4136,209 @@ private fun ScrollableOperatorKey(
     }
 }
 
+
+/**
+ * Floating screenshot pill (optional placement): the pill sits in the
+ * popup headroom above the keyboard so the toolbar stays visible.
+ * Solid background: the pill floats over the host app, so the theme
+ * key colour is composited over the opaque container colour —
+ * nothing behind the pill shows through. A thin theme-light border
+ * pulses dim -> bright -> dim so the pill stands out over any app
+ * background, and the pill fades in/out quickly instead of cutting.
+ */
+internal const val SCREENSHOT_PILL_FADE_MS = 260
+internal const val SCREENSHOT_PILL_PULSE_MIN_ALPHA = 0.28f
+internal const val SCREENSHOT_PILL_PULSE_MAX_ALPHA = 0.72f
+internal const val SCREENSHOT_PILL_PULSE_DURATION_MS = 1500
+
+internal fun screenshotPillPulseAlpha(fraction: Float): Float {
+    val clamped = fraction.coerceIn(0f, 1f)
+    return SCREENSHOT_PILL_PULSE_MIN_ALPHA +
+        (SCREENSHOT_PILL_PULSE_MAX_ALPHA - SCREENSHOT_PILL_PULSE_MIN_ALPHA) * clamped
+}
+
+internal fun screenshotPillBackgroundColor(
+    keyBackground: Color,
+    containerBackground: Color
+): Color {
+    val backdrop = if (
+        containerBackground == Color.Unspecified || containerBackground.alpha < 0.05f
+    ) {
+        Color(0xFF1B1B1F)
+    } else {
+        containerBackground.copy(alpha = 1f)
+    }
+    return keyBackground.compositeOver(backdrop).copy(alpha = 1f)
+}
+
+internal fun screenshotPillBorderColor(
+    accent: Color,
+    foreground: Color,
+    pillBackground: Color
+): Color {
+    val base = if (accent != Color.Unspecified) accent else foreground
+    val target = if (ThemeColorUtils.isColorDark(pillBackground)) Color.White else Color.Black
+    return androidx.compose.ui.graphics.lerp(base, target, 0.45f)
+}
+
+@Composable
+private fun FloatingScreenshotPillGate(
+    show: Boolean,
+    hideInstantly: Boolean,
+    thumbnail: android.graphics.Bitmap?,
+    scaleFactor: Float,
+    onTap: () -> Unit,
+    onDismiss: () -> Unit,
+    onRegion: ((android.graphics.Region?) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    // Keep the last thumbnail so the pill can fade out after its
+    // source is cleared (timeout, dismiss, insert) instead of
+    // being cut in one frame.
+    var lastThumbnail by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    SideEffect { if (show) lastThumbnail = thumbnail }
+    var rendered by remember { mutableStateOf(show) }
+    val fadeAlpha = remember { Animatable(0f) }
+    LaunchedEffect(show, hideInstantly) {
+        when {
+            // Password / incognito: never linger, not even fading.
+            hideInstantly -> {
+                fadeAlpha.snapTo(0f)
+                rendered = false
+                onRegion?.invoke(null)
+            }
+            show -> {
+                rendered = true
+                fadeAlpha.animateTo(
+                    1f,
+                    tween(SCREENSHOT_PILL_FADE_MS, easing = LinearOutSlowInEasing)
+                )
+            }
+            rendered -> {
+                // Stop blocking touches below at once; only the
+                // picture fades away.
+                onRegion?.invoke(null)
+                fadeAlpha.animateTo(
+                    0f,
+                    tween(SCREENSHOT_PILL_FADE_MS, easing = FastOutSlowInEasing)
+                )
+                rendered = false
+            }
+            else -> onRegion?.invoke(null)
+        }
+    }
+    if (!rendered) return
+
+    val colorScheme = KiebordTheme.colorScheme
+    val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
+    val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
+    val pillBackground = screenshotPillBackgroundColor(
+        keyBackground = colorScheme.keyBackground,
+        containerBackground = colorScheme.containerBackground
+    )
+    val pillForeground = ThemeColorUtils.ensureContrast(
+        colorScheme.effectiveToolbarForeground,
+        pillBackground,
+        minContrast = 4.0f
+    )
+    val borderBase = screenshotPillBorderColor(
+        accent = colorScheme.accentColor,
+        foreground = pillForeground,
+        pillBackground = pillBackground
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "ScreenshotPillBorderPulse")
+    val pulseFraction by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(SCREENSHOT_PILL_PULSE_DURATION_MS, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ScreenshotPillBorderPulseFraction"
+    )
+    val borderColor = borderBase.copy(
+        alpha = borderBase.alpha * screenshotPillPulseAlpha(pulseFraction)
+    )
+
+    // Report bounds only on real changes: onGloballyPositioned runs
+    // after every layout and the service requestLayout()s when the
+    // touchable region appears/disappears, so reporting unchanged
+    // bounds could loop layouts.
+    val lastReportedBounds = remember { arrayOfNulls<android.graphics.Rect>(1) }
+    val currentOnRegion by rememberUpdatedState(onRegion)
+    DisposableEffect(Unit) {
+        onDispose {
+            lastReportedBounds[0] = null
+            currentOnRegion?.invoke(null)
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .padding(top = 10.dp, start = 8.dp, end = 8.dp)
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                val bounds = android.graphics.Rect(
+                    b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()
+                )
+                if (show && lastReportedBounds[0] != bounds) {
+                    lastReportedBounds[0] = bounds
+                    onRegion?.invoke(android.graphics.Region(bounds))
+                }
+            }
+            .zIndex(20f)
+            .graphicsLayer { alpha = fadeAlpha.value },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        Row(
+            modifier = Modifier
+                .height(pillHeight)
+                .shadow(6.dp, CircleShape)
+                .clip(CircleShape)
+                .background(pillBackground)
+                .border(1.5.dp, borderColor, CircleShape)
+                .clickable(enabled = show) { onTap() }
+                .padding(start = 2.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val thumb = if (show) thumbnail else lastThumbnail
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb.asImageBitmap(),
+                    contentDescription = "Recent screenshot",
+                    contentScale = ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                    modifier = Modifier
+                        .size(pillHeight - 4.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                )
+            }
+            Text(
+                text = "Screenshot",
+                color = pillForeground,
+                fontSize = pillFontSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(pillHeight)
+                .shadow(6.dp, CircleShape)
+                .clip(CircleShape)
+                .background(pillBackground)
+                .border(1.5.dp, borderColor, CircleShape)
+                .clickable(enabled = show) { onDismiss() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Dismiss screenshot",
+                tint = pillForeground,
+                modifier = Modifier.size((16 * scaleFactor).coerceIn(12f, 20f).dp)
+            )
+        }
+    }
+}

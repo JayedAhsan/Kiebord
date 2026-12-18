@@ -89,6 +89,17 @@ data class KiebordPreferences(
     val autoDeleteRecentClips: Boolean = false,
     val autoDeleteRecentClipsDurationHours: Int = 24,
 
+    // Recent screenshot pill (opt-in, local-only): show the latest screenshot
+    // (last 60 min) as a tappable thumbnail above the keyboard.
+    val showRecentScreenshot: Boolean = false,
+    // Screenshot pill stay time in seconds; 0 = until dismissed. Default 15.
+    val screenshotPillDurationSec: Int = 15,
+    // Screenshots shown in the clipboard panel. Default 5.
+    val clipboardScreenshotCount: Int = 5,
+    // Screenshot pill placement: true = floats above the keyboard
+    // (toolbar stays visible), false = inside the toolbar row.
+    val screenshotPillFloating: Boolean = true,
+
     // Layout-specific dynamic extra row overrides ("${layoutId}_${rowId}" -> Boolean)
     val extraRowOverrides: Map<String, Boolean> = emptyMap(),
 

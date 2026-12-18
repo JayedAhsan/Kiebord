@@ -194,4 +194,31 @@ class KiebordPreferencesTest {
         assertEquals(true, updated.showEmojiRow)
         assertEquals(listOf("😊", "🔥"), updated.recentEmojis)
     }
+
+    @Test
+    fun testRecentScreenshotDefaultsAndMutation() {
+        val prefs = KiebordPreferences()
+        // Opt-in feature: off by default, pill stays 15s, 5 clipboard screenshots.
+        assertEquals(false, prefs.showRecentScreenshot)
+        assertEquals(15, prefs.screenshotPillDurationSec)
+        assertEquals(5, prefs.clipboardScreenshotCount)
+
+        val enabled = prefs.copy(
+            showRecentScreenshot = true,
+            screenshotPillDurationSec = 0,
+            clipboardScreenshotCount = 10
+        )
+        assertEquals(true, enabled.showRecentScreenshot)
+        assertEquals(0, enabled.screenshotPillDurationSec)
+        assertEquals(10, enabled.clipboardScreenshotCount)
+    }
+
+    @Test
+    fun testScreenshotPillFloatingDefaultAndMutation() {
+        val prefs = KiebordPreferences()
+        assertEquals(true, prefs.screenshotPillFloating)
+
+        val toolbarPrefs = prefs.copy(screenshotPillFloating = false)
+        assertEquals(false, toolbarPrefs.screenshotPillFloating)
+    }
 }

@@ -27,6 +27,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +56,8 @@ import com.codepotro.borno.data.langpack.LanguagePackRepository
 import com.codepotro.borno.data.layout.LayoutRepository
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
+import com.codepotro.borno.feature.ime.screenshot.RecentScreenshot
+import com.codepotro.borno.feature.ime.screenshot.RecentScreenshotManager
 import com.codepotro.borno.feature.ime.gesture.CrossLanguageGestureDecoder
 import com.codepotro.borno.feature.ime.gesture.KeyCentroid
 import com.codepotro.borno.feature.ime.hardware.HardwareImeHost
@@ -302,6 +308,9 @@ class KiebordService : InputMethodService() {
     private var lastAppliedLightNavBars: Boolean? = null
     private var activeSuggestions by mutableStateOf<List<SuggestionCandidate>>(emptyList())
     private lateinit var clipboardManager: SandboxedClipboardManager
+    private lateinit var recentScreenshotManager: RecentScreenshotManager
+    private var prevShowRecentScreenshot: Boolean? = null
+    private var prevScreenshotPillDurationSec: Int? = null
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         clipboardManager.syncFromSystemClipboard(this, forceNotify = true)
     }
@@ -465,6 +474,7 @@ class KiebordService : InputMethodService() {
         com.codepotro.borno.theme.PerKeyReferenceLayouts.registerProvider { layoutRepo.getAllLoadedLayouts() }
         languagePackRepo = LanguagePackRepository.getInstance(this)
         clipboardManager = SandboxedClipboardManager.getInstance(this)
+        recentScreenshotManager = RecentScreenshotManager(this)
         try {
             (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                 ?.addPrimaryClipChangedListener(clipboardListener)
@@ -565,6 +575,33 @@ class KiebordService : InputMethodService() {
 
     private fun applyPreferences(prefs: KiebordPreferences) {
         preferencesState = prefs
+        if (::recentScreenshotManager.isInitialized &&
+            prevShowRecentScreenshot != null &&
+            prevShowRecentScreenshot != prefs.showRecentScreenshot
+        ) {
+            // Screenshot opt-in toggled while keyboard is up: refresh now
+            // instead of waiting for the next window show.
+            if (!prefs.showRecentScreenshot) {
+                recentScreenshotManager.clear()
+                recentScreenshotManager.stopObserving()
+            } else {
+                recentScreenshotManager.refresh(true, prefs.screenshotPillDurationSec)
+                recentScreenshotManager.refreshClipboard(true, prefs.clipboardScreenshotCount)
+                recentScreenshotManager.startObserving(
+                    true, prefs.screenshotPillDurationSec, prefs.clipboardScreenshotCount
+                )
+            }
+        }
+        prevShowRecentScreenshot = prefs.showRecentScreenshot
+        if (::recentScreenshotManager.isInitialized &&
+            prevScreenshotPillDurationSec != null &&
+            prevScreenshotPillDurationSec != prefs.screenshotPillDurationSec
+        ) {
+            // Live duration change restarts a showing pill's
+            // auto-hide on the new duration.
+            recentScreenshotManager.updatePillDuration(prefs.screenshotPillDurationSec)
+        }
+        prevScreenshotPillDurationSec = prefs.screenshotPillDurationSec
         clipboardManager.updateAutoDeletePolicy(
             enabled = prefs.autoDeleteRecentClips,
             durationHours = prefs.autoDeleteRecentClipsDurationHours
@@ -629,6 +666,7 @@ class KiebordService : InputMethodService() {
     }
 
     private var floatingTouchableRegionInWindow by mutableStateOf<android.graphics.Region?>(null)
+    private var screenshotPillRegionInWindow: android.graphics.Region? = null
 
     private fun resolveNavigationBarColor(): Color {
         val fallback = colorScheme.containerBackground.copy(alpha = 1f)
@@ -775,7 +813,20 @@ class KiebordService : InputMethodService() {
             val keyboardTopInWindow = headroomPx.coerceIn(0, decorHeight)
             outInsets.contentTopInsets = keyboardTopInWindow
             outInsets.visibleTopInsets = keyboardTopInWindow
-            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            val pillRegion = screenshotPillRegionInWindow
+            if (pillRegion != null && !pillRegion.isEmpty) {
+                // Floating screenshot pill sits in the headroom above
+                // the content top; without its rect here taps would
+                // pass through to the app. The rest of the headroom
+                // stays pass-through.
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                outInsets.touchableRegion.set(
+                    0, keyboardTopInWindow, decorView.width, decorHeight
+                )
+                outInsets.touchableRegion.op(pillRegion, android.graphics.Region.Op.UNION)
+            } else {
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+            }
         }
     }
 
@@ -869,6 +920,7 @@ class KiebordService : InputMethodService() {
                     layout = activeLayout,
                     primaryAlphaLayout = primaryAlphaLayout,
                     isEmailField = isEmailField,
+                    isPasswordField = InputModeResolver.isPasswordField(currentEditorInfoState),
                     isIncognitoMode = isIncognitoMode,
                     isNumberPadActive = activeLayout.id == PredefinedLayouts.NumberPadExtended.id,
                     onToggleNumberPad = {
@@ -930,6 +982,23 @@ class KiebordService : InputMethodService() {
                         updateSuggestions()
                     },
                     clipboardManager = clipboardManager,
+                    recentScreenshotManager = recentScreenshotManager,
+                    onScreenshotTap = { insertRecentScreenshot() },
+                    onScreenshotItemTap = { shot -> insertScreenshot(shot) },
+                    showRecentScreenshot = preferencesState.showRecentScreenshot &&
+                        !InputModeResolver.isPasswordField(currentEditorInfoState),
+                    clipboardScreenshotCount = preferencesState.clipboardScreenshotCount,
+                    screenshotPillFloating = preferencesState.screenshotPillFloating,
+                    onScreenshotPillRegionChanged = { region ->
+                        // Only the appear/disappear transition requests
+                        // layout; bounds updates are stored for the next
+                        // natural insets pass (anti layout-loop guard).
+                        val wasShowing = screenshotPillRegionInWindow != null
+                        screenshotPillRegionInWindow = region
+                        if (wasShowing != (region != null)) {
+                            window?.window?.decorView?.requestLayout()
+                        }
+                    },
                     onPasteClip = { clipText ->
                         val ic = currentInputConnection
                         finishComposing()
@@ -1079,6 +1148,67 @@ class KiebordService : InputMethodService() {
         return composeView
     }
 
+    /**
+     * Tap on the recent-screenshot pill: insert the image into the editor when
+     * it accepts image content, otherwise copy the image URI to the system
+     * clipboard so the user can long-press paste. Local-only.
+     */
+    private fun insertRecentScreenshot() {
+        val screenshot = recentScreenshotManager.pendingScreenshot ?: return
+        insertScreenshot(screenshot)
+    }
+
+    private fun insertScreenshot(screenshot: RecentScreenshot) {
+        val ic = currentInputConnection
+        val info = currentEditorInfoState ?: currentInputEditorInfo
+        finishComposing()
+        var inserted = false
+        if (ic != null && info != null) {
+            val mimeTypes = EditorInfoCompat.getContentMimeTypes(info)
+            val acceptsImage = mimeTypes.any { type ->
+                type == "*/*" || type == "image/*" || type == screenshot.mimeType ||
+                    (type.endsWith("/*") && screenshot.mimeType.startsWith(type.removeSuffix("*")))
+            }
+            if (acceptsImage) {
+                inserted = try {
+                    val contentInfo = InputContentInfoCompat(
+                        screenshot.uri,
+                        android.content.ClipDescription(
+                            "Screenshot", arrayOf(screenshot.mimeType)
+                        ),
+                        null
+                    )
+                    InputConnectionCompat.commitContent(
+                        ic, info, contentInfo,
+                        InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                        null
+                    )
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+        if (!inserted) {
+            try {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(
+                    ClipData.newUri(contentResolver, "Screenshot", screenshot.uri)
+                )
+                Toast.makeText(
+                    this,
+                    "Screenshot copied — long-press and tap Paste",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "Could not insert screenshot", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        if (recentScreenshotManager.pendingScreenshot?.mediaId == screenshot.mediaId) {
+            recentScreenshotManager.consume()
+        }
+    }
+
     override fun onWindowShown() {
         super.onWindowShown()
         isImeWindowVisible = true
@@ -1090,13 +1220,28 @@ class KiebordService : InputMethodService() {
         syncNavigationBarAppearance()
         requestInputWindowInsets(postFollowUp = true)
         val info = currentEditorInfoState ?: currentInputEditorInfo
-        if (!InputModeResolver.isPasswordField(info)) {
+        if (!InputModeResolver.isPasswordField(info) && !InputModeResolver.isIncognitoMode(info)) {
+            // Catch a screenshot taken in the last hour so it can be sent in one tap.
+            recentScreenshotManager.refresh(
+                preferencesState.showRecentScreenshot,
+                preferencesState.screenshotPillDurationSec
+            )
+            recentScreenshotManager.refreshClipboard(
+                preferencesState.showRecentScreenshot,
+                preferencesState.clipboardScreenshotCount
+            )
+            recentScreenshotManager.startObserving(
+                preferencesState.showRecentScreenshot,
+                preferencesState.screenshotPillDurationSec,
+                preferencesState.clipboardScreenshotCount
+            )
             clipboardManager.syncFromSystemClipboard(this)
             serviceScope.launch {
                 delay(150)
                 clipboardManager.syncFromSystemClipboard(this@KiebordService)
             }
         } else {
+            recentScreenshotManager.clear()
             clipboardManager.purgeExpiredClips()
         }
     }
@@ -1142,6 +1287,9 @@ class KiebordService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
+        if (::recentScreenshotManager.isInitialized) {
+            recentScreenshotManager.stopObserving()
+        }
         isImeWindowVisible = false
         clearLastEditorSessionSignature()
         stopVoiceTypingSession()
@@ -1550,6 +1698,10 @@ class KiebordService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        if (::recentScreenshotManager.isInitialized) {
+            recentScreenshotManager.stopObserving()
+            recentScreenshotManager.clear()
+        }
         super.onDestroy()
         isImeWindowVisible = false
         inputComposeView = null

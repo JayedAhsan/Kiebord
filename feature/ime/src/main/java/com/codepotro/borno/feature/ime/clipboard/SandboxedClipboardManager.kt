@@ -88,8 +88,10 @@ class SandboxedClipboardManager internal constructor(
         val targetContext = callingContext ?: appContext
         for (i in 0 until clipData.itemCount) {
             val item = clipData.getItemAt(i) ?: continue
+            // No coerceToText fallback: it turned image/URI clips (incl.
+            // our own screenshot URI clip) into "content://..." text
+            // clips. Only real text/html clips are history.
             val text = item.text?.toString()
-                ?: runCatching { item.coerceToText(targetContext)?.toString() }.getOrNull()
                 ?: item.htmlText?.let {
                     runCatching {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
