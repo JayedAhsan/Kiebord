@@ -1,0 +1,981 @@
+{
+  "id": "ur_urdu",
+  "name": "Urdu",
+  "displayName": "Urdu (اردو)",
+  "language": "ur",
+  "direction": "RTL",
+  "extraRows": [
+    {
+      "id": "harakat",
+      "title": "Harakat (حرکات)",
+      "defaultEnabled": false,
+      "keys": [
+        {
+          "label": "ـ\u064E",
+          "commitText": "\u064E"
+        },
+        {
+          "label": "ـ\u0650",
+          "commitText": "\u0650"
+        },
+        {
+          "label": "ـ\u064F",
+          "commitText": "\u064F"
+        },
+        {
+          "label": "ـ\u0652",
+          "commitText": "\u0652"
+        },
+        {
+          "label": "ـ\u0651",
+          "commitText": "\u0651"
+        },
+        {
+          "label": "ـ\u064B",
+          "commitText": "\u064B"
+        },
+        {
+          "label": "ـ\u064C",
+          "commitText": "\u064C"
+        },
+        {
+          "label": "ـ\u064D",
+          "commitText": "\u064D"
+        },
+        {
+          "label": "ـ\u0670",
+          "commitText": "\u0670"
+        },
+        {
+          "label": "ـ\u0654",
+          "commitText": "\u0654"
+        },
+        {
+          "label": "ـ\u0653",
+          "commitText": "\u0653"
+        }
+      ]
+    }
+  ],
+  "numberRow": {
+    "keys": [
+      {
+        "label": "۱",
+        "shiftedLabel": "!",
+        "moreKeys": [
+          "۱",
+          "1",
+          "١"
+        ]
+      },
+      {
+        "label": "۲",
+        "shiftedLabel": "“",
+        "moreKeys": [
+          "۲",
+          "2",
+          "٢"
+        ]
+      },
+      {
+        "label": "۳",
+        "shiftedLabel": "£",
+        "moreKeys": [
+          "۳",
+          "3",
+          "٣"
+        ]
+      },
+      {
+        "label": "۴",
+        "shiftedLabel": "$",
+        "moreKeys": [
+          "۴",
+          "4",
+          "٤"
+        ]
+      },
+      {
+        "label": "۵",
+        "shiftedLabel": "%",
+        "moreKeys": [
+          "۵",
+          "5",
+          "٥"
+        ]
+      },
+      {
+        "label": "۶",
+        "shiftedLabel": "^",
+        "moreKeys": [
+          "۶",
+          "6",
+          "٦"
+        ]
+      },
+      {
+        "label": "۷",
+        "shiftedLabel": "&",
+        "moreKeys": [
+          "۷",
+          "7",
+          "٧"
+        ]
+      },
+      {
+        "label": "۸",
+        "shiftedLabel": "*",
+        "moreKeys": [
+          "۸",
+          "8",
+          "٨"
+        ]
+      },
+      {
+        "label": "۹",
+        "shiftedLabel": "(",
+        "moreKeys": [
+          "۹",
+          "9",
+          "٩"
+        ]
+      },
+      {
+        "label": "۰",
+        "shiftedLabel": ")",
+        "moreKeys": [
+          "۰",
+          "0",
+          "٠"
+        ]
+      }
+    ]
+  },
+  "rows": [
+    {
+      "keys": [
+        {
+          "label": "ط",
+          "moreKeys": [
+            "ط",
+            "ظ"
+          ]
+        },
+        {
+          "label": "ص",
+          "moreKeys": [
+            "ص",
+            "ض"
+          ]
+        },
+        {
+          "label": "ھ",
+          "moreKeys": [
+            "ھ",
+            "ذ"
+          ]
+        },
+        {
+          "label": "د",
+          "moreKeys": [
+            "د",
+            "ڈ"
+          ]
+        },
+        {
+          "label": "ٹ",
+          "moreKeys": [
+            "ٹ",
+            "ث"
+          ]
+        },
+        {
+          "label": "پ",
+          "moreKeys": [
+            "پ",
+            "\u0651"
+          ]
+        },
+        {
+          "label": "ت",
+          "moreKeys": [
+            "ت",
+            "ۃ"
+          ]
+        },
+        {
+          "label": "ب",
+          "moreKeys": [
+            "ب",
+            "ـ"
+          ]
+        },
+        {
+          "label": "ج",
+          "moreKeys": [
+            "ج",
+            "چ"
+          ]
+        },
+        {
+          "label": "ح",
+          "moreKeys": [
+            "ح",
+            "خ"
+          ]
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "label": "م",
+          "moreKeys": [
+            "م",
+            "ژ",  
+            "محمد"
+          ]
+        },
+        {
+          "label": "و",
+          "moreKeys": [
+            "و",
+            "ز"
+          ]
+        },
+        {
+          "label": "ر",
+          "moreKeys": [
+            "ر",
+            "ڑ"
+          ]
+        },
+        {
+          "label": "ن",
+          "moreKeys": [
+            "ن",
+            "ں"
+          ]
+        },
+        {
+          "label": "ل",
+          "moreKeys": [
+            "ل",
+            "ۂ"
+          ]
+        },
+        {
+          "label": "ہ",
+          "moreKeys": [
+            "ہ",
+            "ء"
+          ]
+        },
+        {
+          "label": "ا",
+          "moreKeys": [
+            "ا",
+            "أ",
+            "آ",
+            "إ",
+            "ٱ",
+            "ﷲ"
+          ]
+        },
+        {
+          "label": "ک",
+          "moreKeys": [
+            "ک",
+            "گ"
+          ]
+        },
+        {
+          "label": "ی",
+          "moreKeys": [
+            "ی",
+            "ي"
+          ]
+        }
+      ],
+      "startPaddingWeight": 0.5,
+      "endPaddingWeight": 0.5
+    },
+    {
+      "keys": [
+        {
+          "label": "ق",
+          "flickUp":"ڤ",
+          "moreKeys": [
+            "ق",
+            "ڤ",
+            "ڡ",
+            "ڢ",
+            "ڥ"
+          ]
+        },
+        {
+          "label": "ف"
+        },
+        {
+          "label": "ے",
+          "moreKeys": [
+            "ے",
+            "ۓ"
+          ]
+        },
+        {
+          "label": "س"
+        },
+        {
+          "label": "ش",
+          "moreKeys": [
+            "ش",
+            "ؤ",
+            "ڜ"
+          ]
+        },
+        {
+          "label": "غ",
+          "moreKeys": [
+            "غ",
+            "ئ"
+          ]
+        },
+        {
+          "label": "ع"
+        },
+        {
+          "type": "DELETE",
+          "icon": "backspace",
+          "widthWeight": 1.5
+        }
+      ],
+      "startPaddingWeight": 0.75,
+      "endPaddingWeight": 0.75
+    },
+    {
+      "keys": [
+        {
+          "label": "?123",
+          "type": "SYMBOLS",
+          "widthWeight": 1.5,
+          "slidingInput": true
+        },
+        {
+          "label": "،",
+          "moreKeys": [
+            "،",
+            "؛",
+            "<",
+            ","
+          ],
+          "widthWeight": 1.0
+        },
+        {
+          "type": "SWITCH_LANGUAGE",
+          "icon": "globe",
+          "widthWeight": 1.0
+        },
+        {
+          "label": " ",
+          "type": "SPACE",
+          "icon": "space",
+          "widthWeight": 4.0
+        },
+        {
+          "label": "۔",
+          "moreKeys": [
+            "۔",
+            "؟",
+            ".",
+            ">",
+            "!",
+            ":",
+            ";",
+            "(",
+            ")",
+            "-",
+            "/",
+            "@",
+            "#",
+            "₨"
+          ],
+          "widthWeight": 1.0
+        },
+        {
+          "type": "ACTION",
+          "icon": "enter",
+          "widthWeight": 1.5,
+          "moreKeys": [
+            "ACTION_EMOJI"
+          ]
+        }
+      ]
+    }
+  ],
+  "symbolsLayout": {
+    "id": "ur_symbols_1",
+    "name": "Symbols",
+    "language": "ur",
+    "direction": "RTL",
+    "extraRows": [
+      {
+        "id": "quranic",
+        "title": "Quranic symbols (علامات الوقف)",
+        "defaultEnabled": false,
+        "keys": [
+          {
+            "label": "\u06D6"
+          },
+          {
+            "label": "\u06D7"
+          },
+          {
+            "label": "\u06D8"
+          },
+          {
+            "label": "\u06D9"
+          },
+          {
+            "label": "\u06DA"
+          },
+          {
+            "label": "\u06DB"
+          },
+          {
+            "label": "\u06DC"
+          },
+          {
+            "label": "\u06DD"
+          },
+          {
+            "label": "\u06DE"
+          },
+          {
+            "label": "؞"
+          }
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "keys": [
+          {
+            "label": "۱",
+            "moreKeys": [
+              "۱",
+              "1",
+              "١"
+            ]
+          },
+          {
+            "label": "۲",
+            "moreKeys": [
+              "۲",
+              "2",
+              "٢"
+            ]
+          },
+          {
+            "label": "۳",
+            "moreKeys": [
+              "۳",
+              "3",
+              "٣"
+            ]
+          },
+          {
+            "label": "۴",
+            "moreKeys": [
+              "۴",
+              "4",
+              "٤"
+            ]
+          },
+          {
+            "label": "۵",
+            "moreKeys": [
+              "۵",
+              "5",
+              "٥"
+            ]
+          },
+          {
+            "label": "۶",
+            "moreKeys": [
+              "۶",
+              "6",
+              "٦"
+            ]
+          },
+          {
+            "label": "۷",
+            "moreKeys": [
+              "۷",
+              "7",
+              "٧"
+            ]
+          },
+          {
+            "label": "۸",
+            "moreKeys": [
+              "۸",
+              "8",
+              "٨"
+            ]
+          },
+          {
+            "label": "۹",
+            "moreKeys": [
+              "۹",
+              "9",
+              "٩"
+            ]
+          },
+          {
+            "label": "۰",
+            "moreKeys": [
+              "۰",
+              "0",
+              "٠"
+            ]
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "@"
+          },
+          {
+            "label": "#"
+          },
+          {
+            "label": "$",
+            "moreKeys": [
+              "$",
+              "₨",
+              "د.إ",
+              "ج.م",
+              "€",
+              "£",
+              "PKR"
+            ]
+          },
+          {
+            "label": "٪",
+            "moreKeys": [
+              "٪",
+              "%",
+              "‰"
+            ]
+          },
+          {
+            "label": "&"
+          },
+          {
+            "label": "-",
+            "moreKeys": [
+              "-",
+              "_",
+              "–",
+              "—",
+              "·",
+              "ـ"
+            ]
+          },
+          {
+            "label": "+",
+            "moreKeys": [
+              "+",
+              "±"
+            ]
+          },
+          {
+            "label": "(",
+            "moreKeys": [
+              "(",
+              "[",
+              "{",
+              "<",
+              "«"
+            ]
+          },
+          {
+            "label": ")",
+            "moreKeys": [
+              ")",
+              "]",
+              "}",
+              ">",
+              "»"
+            ]
+          },
+          {
+            "label": "ZW\nNJ",
+            "commitText": "\u200C"
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "=\\<",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "*",
+            "moreKeys": [
+              "*",
+              "★"
+            ]
+          },
+          {
+            "label": "\"",
+            "moreKeys": [
+              "\"",
+              "”",
+              "“",
+              "«",
+              "»"
+            ]
+          },
+          {
+            "label": "'",
+            "moreKeys": [
+              "'",
+              "’",
+              "‘"
+            ]
+          },
+          {
+            "label": ":"
+          },
+          {
+            "label": "؛",
+            "moreKeys": [
+              "؛",
+              ";"
+            ]
+          },
+          {
+            "label": "!"
+          },
+          {
+            "label": "؟",
+            "moreKeys": [
+              "؟",
+              "?"
+            ]
+          },
+          {
+            "type": "DELETE",
+            "icon": "backspace",
+            "widthWeight": 1.5
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "ABC",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "،",
+            "moreKeys": [
+              "،",
+              ","
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "label": "_",
+            "widthWeight": 1.0
+          },
+          {
+            "label": " ",
+            "type": "SPACE",
+            "icon": "space",
+            "widthWeight": 3.0
+          },
+          {
+            "label": "/",
+            "moreKeys": [
+              "/",
+              "\\"
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "label": "۔",
+            "moreKeys": [
+              "۔",
+              ".",
+              "…"
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "type": "ACTION",
+            "icon": "enter",
+            "widthWeight": 1.5,
+            "moreKeys": [
+              "ACTION_EMOJI"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "moreSymbolsLayout": {
+    "id": "ur_symbols_2",
+    "name": "More Symbols",
+    "language": "ur",
+    "direction": "RTL",
+    "extraRows": [
+      {
+        "id": "quranic",
+        "title": "Quranic symbols (علامات الوقف)",
+        "defaultEnabled": false,
+        "keys": [
+          {
+            "label": "\u06D6"
+          },
+          {
+            "label": "\u06D7"
+          },
+          {
+            "label": "\u06D8"
+          },
+          {
+            "label": "\u06D9"
+          },
+          {
+            "label": "\u06DA"
+          },
+          {
+            "label": "\u06DB"
+          },
+          {
+            "label": "\u06DC"
+          },
+          {
+            "label": "\u06DD"
+          },
+          {
+            "label": "\u06DE"
+          },
+          {
+            "label": "؞"
+          }
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "keys": [
+          {
+            "label": "~",
+            "moreKeys": [
+              "~",
+              "¬"
+            ]
+          },
+          {
+            "label": "`"
+          },
+          {
+            "label": "|"
+          },
+          {
+            "label": "•",
+            "moreKeys": [
+              "•",
+              "♪",
+              "♥",
+              "♠",
+              "♦",
+              "♣"
+            ]
+          },
+          {
+            "label": "√"
+          },
+          {
+            "label": "π",
+            "moreKeys": [
+              "π",
+              "Π"
+            ]
+          },
+          {
+            "label": "÷"
+          },
+          {
+            "label": "×"
+          },
+          {
+            "label": "¶",
+            "moreKeys": [
+              "¶",
+              "§"
+            ]
+          },
+          {
+            "label": "∆"
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "£"
+          },
+          {
+            "label": "¢"
+          },
+          {
+            "label": "€"
+          },
+          {
+            "label": "¥"
+          },
+          {
+            "label": "^",
+            "moreKeys": [
+              "^",
+              "↑",
+              "↓",
+              "←",
+              "→"
+            ]
+          },
+          {
+            "label": "°",
+            "moreKeys": [
+              "°",
+              "′",
+              "″"
+            ]
+          },
+          {
+            "label": "=",
+            "moreKeys": [
+              "=",
+              "≠",
+              "≈",
+              "∞"
+            ]
+          },
+          {
+            "label": "{"
+          },
+          {
+            "label": "}"
+          },
+          {
+            "label": "ZW\nJ",
+            "commitText": "\u200D"
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "?123",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "\\"
+          },
+          {
+            "label": "©"
+          },
+          {
+            "label": "®"
+          },
+          {
+            "label": "™"
+          },
+          {
+            "label": "℅"
+          },
+          {
+            "label": "["
+          },
+          {
+            "label": "]"
+          },
+          {
+            "type": "DELETE",
+            "icon": "backspace",
+            "widthWeight": 1.5
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "ABC",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "،",
+            "moreKeys": [
+              "،",
+              ","
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "label": "<",
+            "moreKeys": [
+              "<",
+              "«",
+              "≤"
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "label": " ",
+            "type": "SPACE",
+            "icon": "space",
+            "widthWeight": 3.0
+          },
+          {
+            "label": ">",
+            "moreKeys": [
+              ">",
+              "»",
+              "≥"
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "label": "۔",
+            "moreKeys": [
+              "۔",
+              ".",
+              "…"
+            ],
+            "widthWeight": 1.0
+          },
+          {
+            "type": "ACTION",
+            "icon": "enter",
+            "widthWeight": 1.5,
+            "moreKeys": [
+              "ACTION_EMOJI"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "description": "Urdu national layout with Harakat diacritics"
+}
