@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,9 +64,9 @@ fun SettingsMainScreen(
     isImeSelected: Boolean,
     onOpenSettings: () -> Unit,
     onSwitchIme: () -> Unit,
+    scrollState: ScrollState,
     onNavigate: (SettingsScreen) -> Unit
 ) {
-    val scrollState = rememberScrollState()
     val colors = LocalSettingsColors.current
     val context = LocalContext.current
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +84,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.lifecycle.lifecycleScope
+
+private enum class NavDirection { Back, Forward }
 
 class MainActivity : ComponentActivity() {
 
@@ -346,6 +348,8 @@ fun KiebordSettingsApp(
         preferencesRepo.isSetupCompletedSync() ||
         (isImeEnabled && isImeSelected)
 
+    val mainSettingsScreenScrollState = rememberScrollState()
+
     var currentScreen by remember {
         val target = navigationTarget
             ?: (context as? android.app.Activity)?.intent?.getStringExtra("navigate_to")
@@ -365,6 +369,7 @@ fun KiebordSettingsApp(
         mutableStateOf<SettingsScreen>(initial)
     }
     var backStack by remember { mutableStateOf<List<SettingsScreen>>(emptyList()) }
+    var navigationDirection by remember { mutableStateOf(NavDirection.Forward) }
 
     LaunchedEffect(navigationTarget) {
         if (navigationTarget != null) {
@@ -438,6 +443,7 @@ fun KiebordSettingsApp(
     val navigateTo: (SettingsScreen) -> Unit = { screen ->
         backStack = backStack + currentScreen
         currentScreen = screen
+        navigationDirection = NavDirection.Forward
     }
 
     val navigateBack: () -> Unit = {
@@ -447,6 +453,7 @@ fun KiebordSettingsApp(
         } else {
             currentScreen = SettingsScreen.Main
         }
+        navigationDirection = NavDirection.Back
     }
 
     PredictiveBackHandler(enabled = currentScreen != SettingsScreen.Main) { progress ->
@@ -456,7 +463,7 @@ fun KiebordSettingsApp(
                 predictiveProgress = backEvent.progress
             }
             navigateBack()
-        } catch (e: CancellationException) {
+        } catch (_: CancellationException) {
             // Cancelled
         } finally {
             predictiveProgress = 0f
@@ -502,7 +509,7 @@ fun KiebordSettingsApp(
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
-                    if (targetState == SettingsScreen.Main) {
+                    if (navigationDirection == NavDirection.Back) {
                         (slideInHorizontally { -it / 3 } + fadeIn(tween(220))) togetherWith
                                 (slideOutHorizontally { it } + fadeOut(tween(180)))
                     } else {
@@ -520,6 +527,7 @@ fun KiebordSettingsApp(
                             isImeSelected = isImeSelected,
                             onOpenSettings = onOpenSettings,
                             onSwitchIme = onSwitchIme,
+                            scrollState = mainSettingsScreenScrollState,
                             onNavigate = navigateTo
                         )
                     }
