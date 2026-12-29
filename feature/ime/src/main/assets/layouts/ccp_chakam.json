@@ -1,0 +1,1002 @@
+{
+  "id": "ccp_chakma",
+  "name": "Chakma",
+  "displayName": "Chakma (𑄌𑄋𑄟𑄧)",
+  "description": "Chakma (𑄌𑄋𑄟𑄧) Keyboard Layout",
+  "language": "ccp",
+  "direction": "LTR",
+  "flag": "NoAutoCapitalization",
+  "numberRow": {
+    "keys": [
+      {
+        "label": "𑄶",
+        "shiftedLabel": "!",
+        "moreKeys": [
+          "0",
+          "𑄶"
+        ],
+        "shiftedMoreKeys": [
+          "!"
+        ]
+      },
+      {
+        "label": "𑄷",
+        "shiftedLabel": "@",
+        "moreKeys": [
+          "1",
+          "𑄷"
+        ],
+        "shiftedMoreKeys": [
+          "@"
+        ]
+      },
+      {
+        "label": "𑄸",
+        "shiftedLabel": "#",
+        "moreKeys": [
+          "2",
+          "𑄸"
+        ],
+        "shiftedMoreKeys": [
+          "#"
+        ]
+      },
+      {
+        "label": "𑄹",
+        "shiftedLabel": "$",
+        "moreKeys": [
+          "3",
+          "𑄹"
+        ],
+        "shiftedMoreKeys": [
+          "$"
+        ]
+      },
+      {
+        "label": "𑄺",
+        "shiftedLabel": "%",
+        "moreKeys": [
+          "4",
+          "𑄺"
+        ],
+        "shiftedMoreKeys": [
+          "%"
+        ]
+      },
+      {
+        "label": "𑄻",
+        "shiftedLabel": "^",
+        "moreKeys": [
+          "5",
+          "𑄻"
+        ],
+        "shiftedMoreKeys": [
+          "^"
+        ]
+      },
+      {
+        "label": "𑄼",
+        "shiftedLabel": "&",
+        "moreKeys": [
+          "6",
+          "𑄼"
+        ],
+        "shiftedMoreKeys": [
+          "&"
+        ]
+      },
+      {
+        "label": "𑄽",
+        "shiftedLabel": "*",
+        "moreKeys": [
+          "7",
+          "𑄽"
+        ],
+        "shiftedMoreKeys": [
+          "*"
+        ]
+      },
+      {
+        "label": "𑄾",
+        "shiftedLabel": "(",
+        "moreKeys": [
+          "8",
+          "𑄾"
+        ],
+        "shiftedMoreKeys": [
+          "("
+        ]
+      },
+      {
+        "label": "𑄿",
+        "shiftedLabel": ")",
+        "moreKeys": [
+          "9",
+          "𑄿"
+        ],
+        "shiftedMoreKeys": [
+          ")"
+        ]
+      }
+    ]
+  },
+  "rows": [
+    {
+      "keys": [
+        {
+          "label": "𑄇",
+          "shiftedLabel": "𑄈",
+          "flickUp": "𑄈",
+          "shiftedFlickUp": "𑄇",
+          "moreKeys": [
+            "𑄈"
+          ],
+          "shiftedMoreKeys": [
+            "𑄇"
+          ]
+        },
+        {
+          "label": "𑄉",
+          "shiftedLabel": "𑄊",
+          "flickUp": "𑄊",
+          "shiftedFlickUp": "𑄉",
+          "moreKeys": [
+            "𑄊"
+          ],
+          "shiftedMoreKeys": [
+            "𑄉"
+          ]
+        },
+        {
+          "label": "𑄌",
+          "shiftedLabel": "𑄍",
+          "flickUp": "𑄍",
+          "shiftedFlickUp": "𑄌",
+          "moreKeys": [
+            "𑄍"
+          ],
+          "shiftedMoreKeys": [
+            "𑄌"
+          ]
+        },
+        {
+          "label": "𑄎",
+          "shiftedLabel": "𑄏",
+          "flickUp": "𑄏",
+          "shiftedFlickUp": "𑄎",
+          "moreKeys": [
+            "𑄏"
+          ],
+          "shiftedMoreKeys": [
+            "𑄎"
+          ]
+        },
+        {
+          "label": "𑄑",
+          "shiftedLabel": "𑄒",
+          "flickUp": "𑄒",
+          "shiftedFlickUp": "𑄑",
+          "moreKeys": [
+            "𑄒"
+          ],
+          "shiftedMoreKeys": [
+            "𑄑"
+          ]
+        },
+        {
+          "label": "𑄓",
+          "shiftedLabel": "𑄔",
+          "flickUp": "𑄔",
+          "shiftedFlickUp": "𑄓",
+          "moreKeys": [
+            "𑄔"
+          ],
+          "shiftedMoreKeys": [
+            "𑄓"
+          ]
+        },
+        {
+          "label": "𑄖",
+          "shiftedLabel": "𑄗",
+          "flickUp": "𑄗",
+          "shiftedFlickUp": "𑄖",
+          "moreKeys": [
+            "𑄗"
+          ],
+          "shiftedMoreKeys": [
+            "𑄖"
+          ]
+        },
+        {
+          "label": "𑄘",
+          "shiftedLabel": "𑄙",
+          "flickUp": "𑄙",
+          "shiftedFlickUp": "𑄘",
+          "moreKeys": [
+            "𑄙"
+          ],
+          "shiftedMoreKeys": [
+            "𑄘"
+          ]
+        },
+        {
+          "label": "𑄛",
+          "shiftedLabel": "𑄜",
+          "flickUp": "𑄜",
+          "shiftedFlickUp": "𑄛",
+          "moreKeys": [
+            "𑄜"
+          ],
+          "shiftedMoreKeys": [
+            "𑄛"
+          ]
+        },
+        {
+          "label": "𑄝",
+          "shiftedLabel": "𑄞",
+          "flickUp": "𑄞",
+          "shiftedFlickUp": "𑄝",
+          "moreKeys": [
+            "𑄞"
+          ],
+          "shiftedMoreKeys": [
+            "𑄝"
+          ]
+        }
+      ]
+    },
+    {
+      "startPaddingWeight": 0.5,
+      "endPaddingWeight": 0.5,
+      "keys": [
+        {
+          "label": "𑄋",
+          "shiftedLabel": "𑄐",
+          "flickUp": "𑄐",
+          "shiftedFlickUp": "𑄋",
+          "moreKeys": [
+            "𑄐"
+          ],
+          "shiftedMoreKeys": [
+            "𑄋"
+          ]
+        },
+        {
+          "label": "𑄕",
+          "shiftedLabel": "𑄚",
+          "flickUp": "𑄚",
+          "shiftedFlickUp": "𑄕",
+          "moreKeys": [
+            "𑄚"
+          ],
+          "shiftedMoreKeys": [
+            "𑄕"
+          ]
+        },
+        {
+          "label": "𑄟",
+          "shiftedLabel": "𑄠",
+          "flickUp": "𑄠",
+          "shiftedFlickUp": "𑄟",
+          "moreKeys": [
+            "𑄠"
+          ],
+          "shiftedMoreKeys": [
+            "𑄟"
+          ]
+        },
+        {
+          "label": "𑄡",
+          "shiftedLabel": "𑄢",
+          "flickUp": "𑄢",
+          "shiftedFlickUp": "𑄡",
+          "moreKeys": [
+            "𑄢"
+          ],
+          "shiftedMoreKeys": [
+            "𑄡"
+          ]
+        },
+        {
+          "label": "𑄣",
+          "shiftedLabel": "𑄤",
+          "flickUp": "𑄤",
+          "shiftedFlickUp": "𑄣",
+          "moreKeys": [
+            "𑄤"
+          ],
+          "shiftedMoreKeys": [
+            "𑄣"
+          ]
+        },
+        {
+          "label": "𑄥",
+          "shiftedLabel": "𑄦",
+          "flickUp": "𑄦",
+          "shiftedFlickUp": "𑄥",
+          "moreKeys": [
+            "𑄦"
+          ],
+          "shiftedMoreKeys": [
+            "𑄥"
+          ]
+        },
+        {
+          "label": "𑄣𑄳𑄦",
+          "shiftedLabel": "𑄣𑄳𑄦",
+          "flickUp": "𑄣𑄳𑄦",
+          "moreKeys": [
+            "𑄣𑄳𑄦"
+          ]
+        },
+        {
+          "label": "𑄃",
+          "shiftedLabel": "𑄄",
+          "flickUp": "𑄄",
+          "shiftedFlickUp": "𑄃",
+          "moreKeys": [
+            "𑄄",
+            "𑄅",
+            "𑄆",
+            "𑄃𑄩",
+            "𑄃𑄫"
+          ],
+          "shiftedMoreKeys": [
+            "𑄃"
+          ]
+        },
+        {
+          "label": "𑄳",
+          "shiftedLabel": "𑄴",
+          "flickUp": "𑄴",
+          "shiftedFlickUp": "𑄳",
+          "moreKeys": [
+            "𑄴"
+          ],
+          "shiftedMoreKeys": [
+            "𑄳"
+          ]
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "type": "SHIFT",
+          "icon": "shift",
+          "widthWeight": 1.5
+        },
+        {
+          "label": "𑄧",
+          "shiftedLabel": "𑄨",
+          "flickUp": "𑄨",
+          "shiftedFlickUp": "𑄧",
+          "moreKeys": [
+            "𑄨"
+          ],
+          "shiftedMoreKeys": [
+            "𑄧"
+          ]
+        },
+        {
+          "label": "𑄩",
+          "shiftedLabel": "𑄪",
+          "flickUp": "𑄪",
+          "shiftedFlickUp": "𑄩",
+          "moreKeys": [
+            "𑄪"
+          ],
+          "shiftedMoreKeys": [
+            "𑄩"
+          ]
+        },
+        {
+          "label": "𑄫",
+          "shiftedLabel": "𑄬",
+          "flickUp": "𑄬",
+          "shiftedFlickUp": "𑄫",
+          "moreKeys": [
+            "𑄬"
+          ],
+          "shiftedMoreKeys": [
+            "𑄫"
+          ]
+        },
+        {
+          "label": "𑄭",
+          "shiftedLabel": "𑄮",
+          "flickUp": "𑄮",
+          "shiftedFlickUp": "𑄭",
+          "moreKeys": [
+            "𑄮"
+          ],
+          "shiftedMoreKeys": [
+            "𑄭"
+          ]
+        },
+        {
+          "label": "𑄯",
+          "shiftedLabel": "𑄰",
+          "flickUp": "𑄰",
+          "shiftedFlickUp": "𑄯",
+          "moreKeys": [
+            "𑄰"
+          ],
+          "shiftedMoreKeys": [
+            "𑄯"
+          ]
+        },
+        {
+          "label": "𑄱",
+          "shiftedLabel": "𑄲",
+          "flickUp": "𑄲",
+          "shiftedFlickUp": "𑄱",
+          "moreKeys": [
+            "𑄲"
+          ],
+          "shiftedMoreKeys": [
+            "𑄱"
+          ]
+        },
+        {
+          "label": "𑄀",
+          "shiftedLabel": "𑄁",
+          "flickUp": "𑄁",
+          "shiftedFlickUp": "𑄀",
+          "moreKeys": [
+            "𑄁",
+            "𑄂"
+          ],
+          "shiftedMoreKeys": [
+            "𑄀"
+          ]
+        },
+        {
+          "type": "DELETE",
+          "icon": "backspace",
+          "widthWeight": 1.5
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "label": "?𑄷𑄸𑄹",
+          "type": "SYMBOLS",
+          "widthWeight": 1.5,
+          "slidingInput": true
+        },
+        {
+          "label": ",",
+          "widthWeight": 1.0,
+          "moreKeys": [
+            "ACTION_SETTINGS",
+            "ACTION_ONE_HANDED"
+          ]
+        },
+        {
+          "type": "SWITCH_LANGUAGE",
+          "icon": "globe",
+          "widthWeight": 1.0
+        },
+        {
+          "label": " ",
+          "type": "SPACE",
+          "icon": "space",
+          "widthWeight": 4.0
+        },
+        {
+          "label": "𑅁",
+          "widthWeight": 1.0,
+          "flickUp": ".",
+          "moreKeysColumns": 9,
+          "moreKeys": [
+            "𑅂",
+            "𑅀",
+            "𑅃",
+            ".",
+            ",",
+            "?",
+            "!",
+            "#",
+            ")",
+            "(",
+            "/",
+            ";",
+            "'",
+            "@",
+            ":",
+            "-",
+            "\"",
+            "+",
+            "%",
+            "&"
+          ]
+        },
+        {
+          "type": "ACTION",
+          "icon": "enter",
+          "widthWeight": 1.5,
+          "moreKeys": [
+            "ACTION_EMOJI"
+          ]
+        }
+      ]
+    }
+  ],
+  "symbolsLayout": {
+    "id": "symbols_1",
+    "name": "Symbols",
+    "language": "sym",
+    "rows": [
+      {
+        "keys": [
+          {
+            "label": "𑄶",
+            "moreKeys": [
+              "0",
+              "𑄶"
+            ]
+          },
+          {
+            "label": "𑄷",
+            "moreKeys": [
+              "1",
+              "𑄷"
+            ]
+          },
+          {
+            "label": "𑄸",
+            "moreKeys": [
+              "2",
+              "𑄸"
+            ]
+          },
+          {
+            "label": "𑄹",
+            "moreKeys": [
+              "3",
+              "𑄹"
+            ]
+          },
+          {
+            "label": "𑄺",
+            "moreKeys": [
+              "4",
+              "𑄺"
+            ]
+          },
+          {
+            "label": "𑄻",
+            "moreKeys": [
+              "5",
+              "𑄻"
+            ]
+          },
+          {
+            "label": "𑄼",
+            "moreKeys": [
+              "6",
+              "𑄼"
+            ]
+          },
+          {
+            "label": "𑄽",
+            "moreKeys": [
+              "7",
+              "𑄽"
+            ]
+          },
+          {
+            "label": "𑄾",
+            "moreKeys": [
+              "8",
+              "𑄾"
+            ]
+          },
+          {
+            "label": "𑄿",
+            "moreKeys": [
+              "9",
+              "𑄿"
+            ]
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "@"
+          },
+          {
+            "label": "#"
+          },
+          {
+            "label": "৳",
+            "moreKeys": [
+              "৳",
+              "$",
+              "₹",
+              "€",
+              "£",
+              "¥",
+              "¢"
+            ]
+          },
+          {
+            "label": "%",
+            "moreKeys": [
+              "%",
+              "‰"
+            ]
+          },
+          {
+            "label": "&"
+          },
+          {
+            "label": "-",
+            "moreKeys": [
+              "-",
+              "_",
+              "–",
+              "—",
+              "·",
+              "⁻"
+            ]
+          },
+          {
+            "label": "+",
+            "moreKeys": [
+              "+",
+              "±",
+              "⁺"
+            ]
+          },
+          {
+            "label": "(",
+            "moreKeys": [
+              "(",
+              "[",
+              "{",
+              "<"
+            ]
+          },
+          {
+            "label": ")",
+            "moreKeys": [
+              ")",
+              "]",
+              "}",
+              ">"
+            ]
+          },
+          {
+            "label": "ZW\nNJ",
+            "commitText": "‌",
+            "moreKeys": [
+              "ZWJ",
+              "/"
+            ]
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "=\\<",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "*",
+            "moreKeys": [
+              "*",
+              "★",
+              "†",
+              "‡"
+            ]
+          },
+          {
+            "label": "\"",
+            "moreKeys": [
+              "\"",
+              "”",
+              "“",
+              "„",
+              "»",
+              "«"
+            ]
+          },
+          {
+            "label": "'",
+            "moreKeys": [
+              "'",
+              "’",
+              "‘",
+              "‚",
+              "›",
+              "‹"
+            ]
+          },
+          {
+            "label": ":",
+            "moreKeys": [
+              ":",
+              "𑅁"
+            ]
+          },
+          {
+            "label": ";"
+          },
+          {
+            "label": "!",
+            "moreKeys": [
+              "!",
+              "¡"
+            ]
+          },
+          {
+            "label": "?",
+            "moreKeys": [
+              "?",
+              "¿",
+              "𑅃"
+            ]
+          },
+          {
+            "type": "DELETE",
+            "icon": "backspace",
+            "widthWeight": 1.5
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "ABC",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": ",",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              "ACTION_SETTINGS",
+              "ACTION_ONE_HANDED"
+            ]
+          },
+          {
+            "label": "_",
+            "widthWeight": 1.0
+          },
+          {
+            "label": " ",
+            "type": "SPACE",
+            "icon": "space",
+            "widthWeight": 3.0
+          },
+          {
+            "label": "/",
+            "widthWeight": 1.0
+          },
+          {
+            "label": ".",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              ".",
+              "…"
+            ]
+          },
+          {
+            "type": "ACTION",
+            "icon": "enter",
+            "widthWeight": 1.5,
+            "moreKeys": [
+              "ACTION_EMOJI"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "moreSymbolsLayout": {
+    "id": "symbols_2",
+    "name": "More Symbols",
+    "language": "sym",
+    "rows": [
+      {
+        "keys": [
+          {
+            "label": "~"
+          },
+          {
+            "label": "`"
+          },
+          {
+            "label": "|"
+          },
+          {
+            "label": "•",
+            "moreKeys": [
+              "•",
+              "♪",
+              "♥",
+              "♠",
+              "♦",
+              "♣"
+            ]
+          },
+          {
+            "label": "√"
+          },
+          {
+            "label": "π",
+            "moreKeys": [
+              "π",
+              "Π"
+            ]
+          },
+          {
+            "label": "÷"
+          },
+          {
+            "label": "×"
+          },
+          {
+            "label": "¶",
+            "moreKeys": [
+              "¶",
+              "§"
+            ]
+          },
+          {
+            "label": "∆"
+          }
+        ]
+      },
+      {
+        "startPaddingWeight": 0.5,
+        "endPaddingWeight": 0.5,
+        "keys": [
+          {
+            "label": "£"
+          },
+          {
+            "label": "¢"
+          },
+          {
+            "label": "€"
+          },
+          {
+            "label": "¥"
+          },
+          {
+            "label": "^",
+            "moreKeys": [
+              "^",
+              "↑",
+              "↓",
+              "←",
+              "→"
+            ]
+          },
+          {
+            "label": "°",
+            "moreKeys": [
+              "°",
+              "′",
+              "″"
+            ]
+          },
+          {
+            "label": "=",
+            "moreKeys": [
+              "=",
+              "≠",
+              "≈",
+              "∞"
+            ]
+          },
+          {
+            "label": "{"
+          },
+          {
+            "label": "}"
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "?𑄷𑄸𑄹",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": "\\"
+          },
+          {
+            "label": "©"
+          },
+          {
+            "label": "®"
+          },
+          {
+            "label": "™"
+          },
+          {
+            "label": "℅"
+          },
+          {
+            "label": "["
+          },
+          {
+            "label": "]"
+          },
+          {
+            "type": "DELETE",
+            "icon": "backspace",
+            "widthWeight": 1.5
+          }
+        ]
+      },
+      {
+        "keys": [
+          {
+            "label": "ABC",
+            "type": "SYMBOLS",
+            "widthWeight": 1.5
+          },
+          {
+            "label": ",",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              "ACTION_SETTINGS",
+              "ACTION_ONE_HANDED"
+            ]
+          },
+          {
+            "label": "<",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              "<",
+              "«",
+              "≤"
+            ]
+          },
+          {
+            "label": " ",
+            "type": "SPACE",
+            "icon": "space",
+            "widthWeight": 3.0
+          },
+          {
+            "label": ">",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              ">",
+              "»",
+              "≥"
+            ]
+          },
+          {
+            "label": ".",
+            "widthWeight": 1.0,
+            "moreKeys": [
+              ".",
+              "…"
+            ]
+          },
+          {
+            "type": "ACTION",
+            "icon": "enter",
+            "widthWeight": 1.5,
+            "moreKeys": [
+              "ACTION_EMOJI"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
