@@ -227,31 +227,23 @@ class KeyDefTest {
     }
 
     @Test
-    fun resolveCoreRowsForAlpha_doesNotModifyNonEnQwertyLayouts() {
-        val otherQwerty = KeyboardLayoutDef(
-            id = "bn_borno",
-            name = "Borno Phonetic",
+    fun resolveCoreRowsForAlpha_hidesSecondaryDigitWhenNumberRowEnabled() {
+        val labels = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+        val keys = labels.mapIndexed { idx, lbl ->
+            val d = ((idx + 1) % 10).toString()
+            KeyDef(lbl, lbl.uppercase(), flickUp = d, moreKeys = listOf(d))
+        }
+        val layout = KeyboardLayoutDef(
+            id = "bn_test",
+            name = "Test",
             language = "bn",
-            rows = listOf(
-                KeyRow(
-                    listOf(
-                        KeyDef("q", "Q", flickUp = "1", moreKeys = listOf("১", "1")),
-                        KeyDef("w", "W", flickUp = "2", moreKeys = listOf("২", "2")),
-                        KeyDef("e", "E", flickUp = "3", moreKeys = listOf("৩", "3")),
-                        KeyDef("r", "R", flickUp = "4", moreKeys = listOf("৪", "4")),
-                        KeyDef("t", "T", flickUp = "5", moreKeys = listOf("ৎ", "৫", "5")),
-                        KeyDef("y", "Y", flickUp = "6", moreKeys = listOf("`", "৬", "6")),
-                        KeyDef("u", "U", flickUp = "7", moreKeys = listOf("৭", "7")),
-                        KeyDef("i", "I", flickUp = "8", moreKeys = listOf("৮", "8")),
-                        KeyDef("o", "O", flickUp = "9", moreKeys = listOf("৯", "9")),
-                        KeyDef("p", "P", flickUp = "0", moreKeys = listOf("০", "0"))
-                    )
-                )
-            )
+            rows = listOf(KeyRow(keys))
         )
 
-        val resolved = otherQwerty.resolveCoreRowsForAlpha(showNumberRow = true)
-        assertEquals(otherQwerty.rows, resolved)
+        val withoutNumRow = layout.resolveCoreRowsForAlpha(showNumberRow = false)
+        assertEquals("1", withoutNumRow[0].keys[0].flickUp)
+
+        val withNumRow = layout.resolveCoreRowsForAlpha(showNumberRow = true)
+        assertNull(withNumRow[0].keys[0].flickUp)
     }
 }
-

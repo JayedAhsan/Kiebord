@@ -392,7 +392,7 @@ data class KeyboardLayoutDef(
     }
 
     fun resolveCoreRowsForAlpha(showNumberRow: Boolean): List<KeyRow> {
-        if (!showNumberRow || isSymbolsLayout() || id != "en_qwerty" || rows.isEmpty()) {
+        if (!showNumberRow || isSymbolsLayout() || rows.isEmpty()) {
             return rows
         }
         val firstRow = rows[0]
@@ -407,10 +407,12 @@ data class KeyboardLayoutDef(
             return rows
         }
 
+        val isEnglishQwerty = id == "en_qwerty"
+
         val updatedFirstRowKeys = firstRow.keys.mapIndexed { index, key ->
-            if (index >= EnQwertyNumberRowSymbolHints.size || !isSingleAsciiDigit(key.flickUp)) {
+            if (index >= EnQwertyTopRowLabels.size || !isSingleAsciiDigit(key.flickUp)) {
                 key
-            } else {
+            } else if (isEnglishQwerty && index < EnQwertyNumberRowSymbolHints.size) {
                 val symbol = EnQwertyNumberRowSymbolHints[index]
                 val preservedMoreKeys = key.moreKeys.filterNot { isSingleAsciiDigit(it) || it == symbol }
                 val updatedMoreKeys = listOf(symbol) + preservedMoreKeys
@@ -424,6 +426,17 @@ data class KeyboardLayoutDef(
                 }
                 key.copy(
                     flickUp = symbol,
+                    moreKeys = updatedMoreKeys,
+                    shiftedFlickUp = updatedShiftedFlickUp,
+                    shiftedMoreKeys = updatedShiftedMoreKeys
+                )
+            } else {
+                // Hide the secondary digit when the dedicated number row is enabled.
+                val updatedMoreKeys = key.moreKeys.filterNot { isSingleAsciiDigit(it) }
+                val updatedShiftedFlickUp = if (isSingleAsciiDigit(key.shiftedFlickUp)) null else key.shiftedFlickUp
+                val updatedShiftedMoreKeys = key.shiftedMoreKeys?.filterNot { isSingleAsciiDigit(it) }
+                key.copy(
+                    flickUp = null,
                     moreKeys = updatedMoreKeys,
                     shiftedFlickUp = updatedShiftedFlickUp,
                     shiftedMoreKeys = updatedShiftedMoreKeys

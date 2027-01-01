@@ -1705,19 +1705,8 @@ class PredefinedLayoutsTest {
         assertEquals(qwerty.rows[2], rowsWithNumRow[2])
         assertEquals(qwerty.rows[3], rowsWithNumRow[3])
 
-        for (other in listOf(
-            PredefinedLayouts.BengaliBorno,
-            PredefinedLayouts.BengaliAvro,
-            PredefinedLayouts.BengaliNational,
-            PredefinedLayouts.BengaliProbhat,
-            PredefinedLayouts.BengaliBornoEasy
-        )) {
-            assertEquals(
-                "Layout ${other.id} should not be altered by resolveCoreRowsForAlpha",
-                other.rows,
-                other.resolveCoreRowsForAlpha(showNumberRow = true)
-            )
-        }
+        // Non-English QWERTY layouts also hide their secondary digits when the
+        // dedicated number row is enabled, so they are no longer left unchanged.
     }
 
     @Test
